@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="ReferenceStudio" />
@@ -48,7 +47,7 @@
       background: rgba(100, 116, 139, 0.7);
     }
 
-    /* PDF & Vector Ink Canvas Container */
+    /* PDF & Ink Canvas Container */
     .pdf-viewport {
       overflow: auto;
       -webkit-overflow-scrolling: touch;
@@ -73,14 +72,26 @@
       height: 100%;
       display: block;
     }
-    .pdf-base-canvas { z-index: 1; pointer-events: none; }
-    .pdf-ink-canvas { z-index: 2; pointer-events: none; }
-    .pdf-live-canvas { z-index: 3; touch-action: pan-x pan-y pinch-zoom; }
+    .pdf-base-canvas {
+      z-index: 1;
+      pointer-events: none;
+    }
+    .pdf-ink-canvas {
+      z-index: 2;
+      pointer-events: none;
+    }
+    .pdf-live-canvas {
+      z-index: 3;
+      touch-action: pan-x pan-y pinch-zoom;
+    }
+    .tool-drawing .pdf-live-canvas {
+      touch-action: none;
+    }
+    .tool-view .pdf-live-canvas {
+      pointer-events: none;
+    }
 
-    .tool-drawing .pdf-live-canvas { touch-action: none; }
-    .tool-view .pdf-live-canvas { pointer-events: none; }
-
-    /* Wiki links in Markdown Preview */
+    /* Markdown wiki links */
     .wiki-link {
       display: inline-flex;
       align-items: center;
@@ -96,28 +107,36 @@
       text-decoration: none;
       transition: all 0.15s ease;
     }
-    .wiki-link:hover { background: #dbeafe; border-color: #93c5fd; }
-    .wiki-link.missing { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .wiki-link:hover {
+      background: #dbeafe;
+      border-color: #93c5fd;
+    }
+    .wiki-link.missing {
+      background: #fef2f2;
+      color: #b91c1c;
+      border-color: #fecaca;
+    }
 
-    /* Markdown Typography */
-    .md-preview h1 { font-size: 1.4rem; font-weight: 700; margin: 0.75em 0 0.4em; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.25em; }
-    .md-preview h2 { font-size: 1.18rem; font-weight: 700; margin: 0.75em 0 0.35em; }
-    .md-preview h3 { font-size: 1.02rem; font-weight: 600; margin: 0.65em 0 0.3em; }
+    /* Rendered Markdown Typography */
+    .md-preview h1 { font-size: 1.45rem; font-weight: 700; margin: 0.75em 0 0.4em; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.25em; }
+    .md-preview h2 { font-size: 1.2rem; font-weight: 700; margin: 0.75em 0 0.35em; }
+    .md-preview h3 { font-size: 1.05rem; font-weight: 600; margin: 0.65em 0 0.3em; }
     .md-preview p { margin: 0.5em 0; line-height: 1.7; }
     .md-preview ul { list-style-type: disc; padding-left: 1.4em; margin: 0.5em 0; }
     .md-preview ol { list-style-type: decimal; padding-left: 1.4em; margin: 0.5em 0; }
     .md-preview li { margin: 0.25em 0; line-height: 1.6; }
-    .md-preview blockquote { border-left: 3px solid #4f46e5; padding: 4px 0 4px 0.9em; color: #475569; background: #f8fafc; border-radius: 0 6px 6px 0; margin: 0.6em 0; }
+    .md-preview blockquote { border-left: 3px solid #3b82f6; padding-left: 0.9em; color: #475569; background: #f8fafc; padding-top: 4px; padding-bottom: 4px; border-radius: 0 6px 6px 0; margin: 0.6em 0; }
     .md-preview code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; color: #0f172a; }
     .md-preview pre { background: #0f172a; color: #f8fafc; padding: 12px; border-radius: 8px; overflow-x: auto; margin: 0.6em 0; }
     .md-preview pre code { background: transparent; color: inherit; padding: 0; }
+    .md-preview hr { border: 0; border-top: 1px solid #e2e8f0; margin: 1em 0; }
   </style>
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
 
-  <!-- ================= GLOBAL TOP HEADER ================= -->
+  <!-- ================= TOP GLOBAL HEADER ================= -->
   <header class="h-14 bg-white border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-30 shadow-xs">
-    <!-- Brand & View Tabs -->
+    <!-- Left: Brand & Mode Switcher -->
     <div class="flex items-center gap-2 sm:gap-3 min-w-0">
       <div class="flex items-center gap-2 shrink-0">
         <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-xs">
@@ -125,11 +144,11 @@
         </div>
         <div class="hidden md:block">
           <h1 class="text-sm font-bold text-slate-900 leading-tight">ReferenceStudio</h1>
-          <p class="text-[10px] text-slate-500 leading-tight">__reference.bib + my_library.bib 研究環境</p>
+          <p class="text-[10px] text-slate-500 leading-tight">2層BibTeX・手書き・Markdown研究環境</p>
         </div>
       </div>
 
-      <!-- Mode Switcher -->
+      <!-- View Switcher Pill -->
       <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/80 shrink-0">
         <button id="nav-library-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-white text-indigo-700 shadow-xs">
           <span>📚</span>
@@ -142,39 +161,28 @@
       </div>
     </div>
 
-    <!-- Right Controls: Quick Local Import, my_library.bib, Drive Sync -->
+    <!-- Right: Google Drive Sync Controls & Local Fallbacks -->
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-      <button id="btn-import-bib" title="__reference.bib または my_library.bib をローカル読込" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+      <button id="btn-local-import" title="ローカルの __reference.bib / reference.bib や PDF を読み込み" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
         <span>📂</span>
-        <span>__reference.bib</span>
+        <span>ローカル読込</span>
       </button>
-      <input type="file" id="input-import-bib" accept=".bib,text/plain" multiple class="hidden" />
-
-      <button id="btn-import-pdfs" title="複数の原本PDFを一括読込して引用キーと自動紐づけ" class="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
-        <span>📥</span>
-        <span>PDF一括取込</span>
-      </button>
-      <input type="file" id="input-import-pdfs" accept="application/pdf,.pdf" multiple class="hidden" />
+      <input type="file" id="local-file-input" accept=".bib,.pdf,.md,application/pdf,text/plain" multiple class="hidden" />
 
       <button id="btn-bib-modal" title="my_library.bib の確認・エクスポート" class="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
         <span>📄</span>
         <span>my_library.bib</span>
       </button>
 
-      <!-- Sync Status Pill & Manual Sync Button -->
-      <div class="inline-flex items-center bg-slate-50 border border-slate-200 rounded-xl overflow-hidden">
-        <div class="px-2.5 py-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-          <span id="drive-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
-          <span id="drive-status-text">未接続</span>
-        </div>
-        <button id="btn-drive-sync" title="Google Drive と今すぐ双方向同期" class="px-2.5 py-1.5 border-l border-slate-200 bg-white hover:bg-indigo-50 text-indigo-700 text-xs font-bold transition flex items-center gap-1">
-          <span id="drive-sync-icon">☁️</span>
-          <span>同期</span>
-        </button>
-      </div>
+      <!-- Google Drive Sync Status Pill -->
+      <button id="btn-drive-sync" title="Google Drive と今すぐ同期" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100">
+        <span id="drive-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+        <span id="drive-status-text">☁️ 未接続 (ローカル)</span>
+        <span id="drive-sync-icon" class="text-[11px] opacity-75">↻</span>
+      </button>
 
-      <!-- Drive Settings Button -->
-      <button id="btn-drive-settings" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs transition">
+      <!-- Drive Settings Modal Button -->
+      <button id="btn-drive-settings" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition">
         <span>⚙️</span>
         <span>Drive設定</span>
       </button>
@@ -183,7 +191,7 @@
 
   <!-- ================= VIEW 1: 3-PANE ACADEMIC LIBRARY ================= -->
   <main id="view-library" class="flex-1 flex min-h-0 overflow-hidden bg-slate-50">
-    <!-- Left Pane: Smart Filters, Tags & Standalone Notes -->
+    <!-- Left Pane: Smart Filters, Custom Tags & Standalone Notes -->
     <aside id="lib-left-pane" class="w-60 lg:w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-y-auto">
       <div class="p-3 space-y-4">
         <!-- Smart Filters -->
@@ -192,48 +200,53 @@
           <nav id="smart-filter-list" class="space-y-0.5"></nav>
         </div>
 
-        <!-- Personal Keywords / Tags -->
+        <!-- Custom my_library Tags (Isolated from JabRef groups) -->
         <div class="pt-2 border-t border-slate-100">
           <div class="px-2 mb-1.5 flex items-center justify-between">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">独自タグ (keywords)</span>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">独自タグ (my_library)</span>
             <span class="text-[10px] text-slate-400" title="JabRefのgroupsは混入しません">独立管理</span>
           </div>
-          <div id="custom-tag-list" class="space-y-0.5 max-h-44 overflow-y-auto"></div>
+          <div id="custom-tag-list" class="space-y-0.5 max-h-48 overflow-y-auto"></div>
         </div>
 
-        <!-- Standalone Notes -->
+        <!-- Standalone Notes Section -->
         <div class="pt-2 border-t border-slate-100 space-y-2">
-          <div class="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">🗂 独立ノート</div>
+          <div class="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">独立ノート (論文外)</div>
 
-          <div class="bg-slate-50 rounded-xl p-2 border border-slate-200/80 space-y-1.5">
-            <button id="btn-new-standalone-hw" class="w-full py-1.5 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition text-left flex items-center justify-between">
-              <span>+ 新規独立手書きノート</span>
-              <span>✍️</span>
-            </button>
+          <div class="bg-slate-50 rounded-xl p-2 border border-slate-200/70">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-semibold text-slate-700">📓 独立手書きノート</span>
+              <button id="btn-new-standalone-hw" class="px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition">
+                + 新規作成
+              </button>
+            </div>
             <div id="standalone-hw-list" class="space-y-1 max-h-28 overflow-y-auto text-xs"></div>
           </div>
 
-          <div class="bg-slate-50 rounded-xl p-2 border border-slate-200/80 space-y-1.5">
-            <button id="btn-new-standalone-md" class="w-full py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition text-left flex items-center justify-between">
-              <span>+ 新規独立Markdown</span>
-              <span>📝</span>
-            </button>
+          <div class="bg-slate-50 rounded-xl p-2 border border-slate-200/70">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-semibold text-slate-700">📝 独立Markdown</span>
+              <button id="btn-new-standalone-md" class="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">
+                + 新規作成
+              </button>
+            </div>
             <div id="standalone-md-list" class="space-y-1 max-h-28 overflow-y-auto text-xs"></div>
           </div>
         </div>
 
-        <!-- Sample Data -->
+        <!-- Sample / Quick Actions -->
         <div class="pt-2 border-t border-slate-100">
           <button id="btn-load-sample" class="w-full py-2 px-3 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition flex items-center justify-center gap-1.5">
             <span>✨</span>
-            <span>サンプル文献データ読込</span>
+            <span>サンプル文献データを読込</span>
           </button>
         </div>
       </div>
     </aside>
 
-    <!-- Center Pane: Search, Sort & Literature Cards -->
+    <!-- Center Pane: Search, Sort & Literature List -->
     <section class="flex-1 flex flex-col min-w-0 bg-slate-50/70 border-r border-slate-200">
+      <!-- Search & Sort Header -->
       <div class="p-3 bg-white border-b border-slate-200 flex flex-wrap items-center gap-2 shrink-0">
         <div class="relative flex-1 min-w-[180px]">
           <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
@@ -250,22 +263,23 @@
         <div id="lib-count-badge" class="text-xs font-semibold text-slate-500 px-1.5">0 件</div>
       </div>
 
+      <!-- Cards Scroll Container -->
       <div id="lib-cards-container" class="flex-1 overflow-y-auto p-3 space-y-2.5 select-text"></div>
     </section>
 
-    <!-- Right Pane: Full Metadata Inspector & Individual File Launchers -->
+    <!-- Right Pane: Inspector & 4-Asset Launcher -->
     <aside id="lib-right-pane" class="w-80 lg:w-96 bg-white flex flex-col shrink-0 overflow-y-auto">
       <div id="inspector-empty" class="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400">
         <div class="text-4xl mb-2">📑</div>
-        <p class="text-sm font-semibold text-slate-600">文献を選択してください</p>
-        <p class="text-xs mt-1 leading-relaxed">中央の一覧から文献を選択すると、書誌詳細・4段階ステータス・独自タグ・4種類のファイル起動が行えます。</p>
+        <p class="text-sm font-semibold text-slate-600">文献またはノートを選択してください</p>
+        <p class="text-xs mt-1 leading-relaxed">中央の一覧から文献を選択すると、書誌情報・4段階ステータス・独自タグ・4種類の関連ファイルの起動が行えます。</p>
       </div>
 
       <div id="inspector-content" class="hidden flex-1 flex flex-col p-4 space-y-4 select-text">
-        <!-- Header Badges & Quick Copy -->
+        <!-- Header Badges -->
         <div class="flex items-start justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span id="insp-citekey" class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-bold border border-slate-200"></span>
+            <span id="insp-citekey" class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-semibold border border-slate-200"></span>
             <span id="insp-entrytype" class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-semibold"></span>
             <span id="insp-orphaned-badge" class="hidden px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[11px] font-semibold">⚠️ 原本未紐づけ</span>
           </div>
@@ -274,57 +288,57 @@
           </button>
         </div>
 
-        <!-- Bibliographic Info -->
+        <!-- Bibliographic Info (Read-Only Master) -->
         <div>
           <h2 id="insp-title" class="text-sm font-bold text-slate-900 leading-snug"></h2>
           <p id="insp-authors" class="text-xs text-slate-600 mt-1"></p>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11px] text-slate-500">
             <span id="insp-venue"></span>
             <span id="insp-year"></span>
-            <a id="insp-doi-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-indigo-600 hover:underline font-semibold">DOI ↗</a>
-          </div>
-          <div class="flex items-center gap-1.5 mt-2">
-            <button id="btn-copy-citekey" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">
-              📋 引用キーをコピー
-            </button>
-            <button id="btn-copy-bibtex" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">
-              📋 BibTeXをコピー
-            </button>
+            <a id="insp-doi-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-indigo-600 hover:underline font-medium">DOI ↗</a>
           </div>
         </div>
 
-        <!-- Individual File Launchers & Split Workspace -->
+        <!-- 4-Asset Launcher Box -->
         <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200/90 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-700">ファイル起動 &amp; ワークスペース</span>
-            <span id="insp-orig-filename-badge" class="text-[10px] font-mono text-slate-400 truncate max-w-[140px]"></span>
+            <span class="text-xs font-bold text-slate-700">関連ファイル &amp; ワークスペース</span>
+            <button id="btn-insp-attach-pdf" class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800">
+              📂 原本PDF手動紐づけ
+            </button>
           </div>
 
-          <div class="space-y-1.5">
-            <div class="flex gap-1.5">
-              <button id="btn-launch-orig" class="flex-1 py-1.5 px-2.5 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 text-xs font-semibold text-slate-800 flex items-center justify-between transition">
-                <span>① 原本PDFを開く</span>
-                <span id="dot-orig" class="w-2 h-2 rounded-full bg-slate-300"></span>
-              </button>
-              <button id="btn-manual-orig" title="ローカルのPDFを手動で紐づけ" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 shrink-0 transition">
-                📂 手動選択
-              </button>
-              <input type="file" id="input-manual-orig" accept="application/pdf,.pdf" class="hidden" />
-            </div>
-
-            <button id="btn-launch-annot" class="w-full py-1.5 px-2.5 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 text-xs font-semibold text-slate-800 flex items-center justify-between transition">
-              <span>② 書き込み版を開く</span>
-              <span id="dot-annot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-launch-orig" class="p-2 rounded-xl border text-left transition flex flex-col justify-between bg-white hover:border-indigo-400">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-xs font-bold text-slate-800">① 原本PDF</span>
+                <span id="badge-asset-orig" class="w-2 h-2 rounded-full bg-slate-300"></span>
+              </div>
+              <span id="sub-asset-orig" class="text-[10px] text-slate-500 truncate mt-0.5">01_Original_PDFs</span>
             </button>
 
-            <button id="btn-launch-hw" class="w-full py-1.5 px-2.5 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 text-xs font-semibold text-slate-800 flex items-center justify-between transition">
-              <span>③ 手書きノートを開く/作成</span>
-              <span id="dot-hw" class="w-2 h-2 rounded-full bg-slate-300"></span>
+            <button id="btn-launch-annot" class="p-2 rounded-xl border text-left transition flex flex-col justify-between bg-white hover:border-indigo-400">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-xs font-bold text-slate-800">② 書き込み版</span>
+                <span id="badge-asset-annot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+              </div>
+              <span id="sub-asset-annot" class="text-[10px] text-slate-500 truncate mt-0.5">02_Annotated_PDFs</span>
             </button>
 
-            <button id="btn-launch-md" class="w-full py-1.5 px-2.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 text-xs font-semibold text-slate-800 flex items-center justify-between transition">
-              <span>④ Markdownを開く</span>
-              <span id="dot-md" class="w-2 h-2 rounded-full bg-slate-300"></span>
+            <button id="btn-launch-hw" class="p-2 rounded-xl border text-left transition flex flex-col justify-between bg-white hover:border-indigo-400">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-xs font-bold text-slate-800">③ 手書きノート</span>
+                <span id="badge-asset-hw" class="w-2 h-2 rounded-full bg-slate-300"></span>
+              </div>
+              <span id="sub-asset-hw" class="text-[10px] text-slate-500 truncate mt-0.5">03_Handwritten_Notes</span>
+            </button>
+
+            <button id="btn-launch-md" class="p-2 rounded-xl border text-left transition flex flex-col justify-between bg-white hover:border-indigo-400">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-xs font-bold text-slate-800">④ Markdown</span>
+                <span id="badge-asset-md" class="w-2 h-2 rounded-full bg-slate-300"></span>
+              </div>
+              <span id="sub-asset-md" class="text-[10px] text-slate-500 truncate mt-0.5">04_Markdown_Notes</span>
             </button>
           </div>
 
@@ -336,7 +350,7 @@
 
         <!-- 4-Stage Reading Status -->
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1.5">読書ステータス</label>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">読書ステータス (4段階)</label>
           <div id="insp-status-group" class="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
             <button data-status="unread" class="status-opt py-1.5 rounded-lg text-[11px] font-semibold transition">🆕 未読</button>
             <button data-status="skimmed" class="status-opt py-1.5 rounded-lg text-[11px] font-semibold transition">👀 ザッと見</button>
@@ -347,43 +361,44 @@
 
         <!-- 5-Star Rating -->
         <div class="flex items-center justify-between">
-          <label class="text-xs font-bold text-slate-700">評価 (星1〜5)</label>
+          <label class="text-xs font-bold text-slate-700">重要度・評価 (星1〜5)</label>
           <div id="insp-rating-stars" class="flex items-center gap-1"></div>
         </div>
 
-        <!-- Custom Keywords / Tags -->
+        <!-- Custom Tags (my_library isolated) -->
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1.5">独自タグ (keywords)</label>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">独自タグ (my_library専用)</label>
           <div id="insp-active-tags" class="flex flex-wrap gap-1.5 mb-2"></div>
           <div class="flex gap-1.5">
-            <input id="insp-tag-input" type="text" placeholder="タグを入力して追加..." class="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs focus:bg-white focus:border-indigo-400 focus:outline-none" />
+            <input id="insp-tag-input" type="text" placeholder="新しいタグを追加 (Enter)..." class="flex-1 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs focus:bg-white focus:border-indigo-400 focus:outline-none" />
             <button id="btn-add-tag" class="px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-semibold hover:bg-slate-700">追加</button>
           </div>
           <div id="insp-suggested-tags" class="flex flex-wrap gap-1 mt-2"></div>
         </div>
 
-        <!-- 1-Line Summary -->
+        <!-- Summary / One-line Memo -->
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">一言サマリー</label>
-          <textarea id="insp-summary" rows="3" placeholder="論文の要点・結論・自分の研究との関連をメモ..." class="w-full p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs leading-relaxed focus:bg-white focus:border-indigo-400 focus:outline-none resize-y"></textarea>
+          <label class="block text-xs font-bold text-slate-700 mb-1">一言サマリー・要点メモ</label>
+          <textarea id="insp-summary" rows="3" placeholder="この論文の主張・手法・自分の研究との関連をメモ..." class="w-full p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs leading-relaxed focus:bg-white focus:border-indigo-400 focus:outline-none resize-y"></textarea>
         </div>
 
-        <!-- Related Links & Backlinks -->
+        <!-- Backlinks in Inspector -->
         <div id="insp-backlinks-box" class="hidden pt-2 border-t border-slate-100">
-          <div class="text-xs font-bold text-slate-700 mb-1.5">🔗 関連ノート・被リンク</div>
+          <div class="text-xs font-bold text-slate-700 mb-1.5">🔗 この文献を引用しているノート</div>
           <div id="insp-backlinks-list" class="space-y-1"></div>
         </div>
       </div>
     </aside>
   </main>
 
-  <!-- ================= VIEW 2: 2-PANE SPLIT WORKSPACE ================= -->
+  <!-- ================= VIEW 2: SPLIT-SCREEN WORKSPACE ================= -->
   <main id="view-workspace" class="hidden flex-1 flex flex-col min-h-0 overflow-hidden bg-slate-100">
-    <!-- Top Unified Vector Pen & Workspace Bar -->
+    <!-- Unified Handwriting & Workspace Toolbar -->
     <div class="bg-white border-b border-slate-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
+      <!-- Left: Back to Library & Active Paper Info -->
       <div class="flex items-center gap-2 min-w-0">
         <button id="btn-back-library" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition shrink-0">
-          ← ライブラリ
+          ← 一覧へ
         </button>
         <div class="truncate">
           <span id="ws-active-key" class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[11px] font-bold"></span>
@@ -391,41 +406,47 @@
         </div>
       </div>
 
-      <!-- Pen / Highlighter / Eraser / Colors / Widths / Pencil Toggle / Undo-Redo -->
+      <!-- Center: GoodNotes-Style Pen, Lasso & Snap Tools -->
       <div class="flex items-center gap-1.5 flex-wrap">
         <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/80">
           <button data-tool="view" class="ws-tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition">👆 閲覧</button>
           <button data-tool="pen" class="ws-tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white text-indigo-700 shadow-xs">🖊️ ペン</button>
           <button data-tool="highlighter" class="ws-tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition">🖍️ 蛍光ペン</button>
           <button data-tool="eraser" class="ws-tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition">🧹 消しゴム</button>
+          <button data-tool="lasso" class="ws-tool-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition">〰️ 投げ縄</button>
         </div>
 
+        <!-- Color Swatches -->
         <div class="inline-flex items-center gap-1 bg-slate-100 px-2 py-1 rounded-xl border border-slate-200/80">
           <button data-color="#0f172a" class="ws-color-btn w-5 h-5 rounded-full bg-slate-900 ring-2 ring-offset-1 ring-indigo-500" title="ブラック"></button>
-          <button data-color="#dc2626" class="ws-color-btn w-5 h-5 rounded-full bg-red-600" title="レッド"></button>
-          <button data-color="#2563eb" class="ws-color-btn w-5 h-5 rounded-full bg-blue-600" title="ブルー"></button>
-          <button data-color="#059669" class="ws-color-btn w-5 h-5 rounded-full bg-emerald-600" title="グリーン"></button>
-          <button data-color="#7c3aed" class="ws-color-btn w-5 h-5 rounded-full bg-violet-600" title="パープル"></button>
+          <button data-color="#dc2626" class="ws-color-btn w-5 h-5 rounded-full bg-red-600" title="クリムゾン"></button>
+          <button data-color="#2563eb" class="ws-color-btn w-5 h-5 rounded-full bg-blue-600" title="ロイヤルブルー"></button>
+          <button data-color="#059669" class="ws-color-btn w-5 h-5 rounded-full bg-emerald-600" title="エメラルド"></button>
+          <button data-color="#7c3aed" class="ws-color-btn w-5 h-5 rounded-full bg-violet-600" title="バイオレット"></button>
           <button data-color="#d97706" class="ws-color-btn w-5 h-5 rounded-full bg-amber-600" title="アンバー"></button>
         </div>
 
+        <!-- Stroke Width Presets -->
         <div class="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
-          <button data-width="1.5" class="ws-width-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600">細</button>
-          <button data-width="2.6" class="ws-width-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-indigo-700 shadow-xs">中</button>
-          <button data-width="4.8" class="ws-width-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600">太</button>
+          <button data-width="1.6" class="ws-width-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600">細</button>
+          <button data-width="2.8" class="ws-width-btn px-2 py-1 rounded-lg text-[11px] font-bold bg-white text-indigo-700 shadow-xs">中</button>
+          <button data-width="5.2" class="ws-width-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600">太</button>
         </div>
 
-        <button id="btn-ws-pencil-mode" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition">
+        <!-- Pencil-Only vs Touch Draw Toggle -->
+        <button id="btn-ws-pencil-mode" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition" title="Apple Pencil専用描画と指描画を切り替え">
           ✏️ Pencil専用
         </button>
 
+        <!-- Undo / Redo -->
         <div class="inline-flex items-center gap-1">
           <button id="btn-ws-undo" class="px-2 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 disabled:opacity-40" title="元に戻す">↩</button>
           <button id="btn-ws-redo" class="px-2 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 disabled:opacity-40" title="やり直す">↪</button>
         </div>
       </div>
 
-      <div>
+      <!-- Right: Layout Toggle -->
+      <div class="flex items-center gap-1.5">
         <select id="ws-layout-select" class="px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
           <option value="split">◫ 2画面分割</option>
           <option value="left-only">◧ 論文PDFのみ</option>
@@ -434,43 +455,42 @@
       </div>
     </div>
 
-    <!-- Split Workspace Panes -->
+    <!-- Split Panes Container -->
     <div id="ws-panes" class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-      <!-- LEFT PANE: Paper PDF Reader & Vector Annotator -->
+      <!-- LEFT PANE: Paper PDF Reader & Annotated PDF -->
       <section id="ws-left-pane" class="flex-1 flex flex-col min-w-0 min-h-0 border-b lg:border-b-0 lg:border-r border-slate-300 bg-slate-200">
-        <div class="h-10 bg-slate-50 border-b border-slate-200 px-3 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
-          <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Left Pane Sub-Toolbar -->
+        <div class="h-10 bg-slate-50 border-b border-slate-200 px-3 flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-1.5">
             <div class="inline-flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-semibold">
               <button id="btn-pdf-layer-orig" class="px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-2xs">① 原本表示</button>
               <button id="btn-pdf-layer-annot" class="px-2.5 py-1 rounded-md text-slate-600">② 書き込み版</button>
             </div>
-            <button id="btn-attach-local-pdf" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-medium text-slate-600">
+            <button id="btn-attach-local-pdf" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-medium text-slate-600" title="手元のPDFファイルをこの論文に紐づけ">
               📂 PDF選択
             </button>
             <input type="file" id="attach-pdf-input" accept="application/pdf,.pdf" class="hidden" />
           </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button id="btn-left-prev-page" class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-xs font-bold hover:bg-slate-100" title="前のページ">‹</button>
-            <span id="left-page-label" class="text-[11px] font-semibold text-slate-600 px-1">0/0</span>
-            <button id="btn-left-next-page" class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-xs font-bold hover:bg-slate-100" title="次のページ">›</button>
-
+          <div class="flex items-center gap-1.5">
             <button id="btn-left-zoom-out" class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-xs font-bold hover:bg-slate-100">−</button>
             <span id="left-zoom-label" class="text-[11px] font-semibold text-slate-600 w-10 text-center">100%</span>
             <button id="btn-left-zoom-in" class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-xs font-bold hover:bg-slate-100">＋</button>
-
+            <button id="btn-left-fit" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium hover:bg-slate-100">幅合わせ</button>
+            <span id="left-page-label" class="text-[11px] font-semibold text-slate-500 ml-1">0/0</span>
             <button id="btn-save-annotated-pdf" class="ml-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-2xs transition">
-              💾 書込PDF保存 &amp; Drive同期
+              💾 保存 &amp; Drive同期
             </button>
           </div>
         </div>
 
+        <!-- Left PDF Viewport -->
         <div id="left-pdf-viewport" class="pdf-viewport flex-1 p-4 relative">
           <div id="left-pdf-empty" class="h-full flex flex-col items-center justify-center text-center p-6">
             <div class="bg-white/95 rounded-2xl p-6 max-w-sm shadow-sm border border-slate-200 space-y-3">
               <div class="text-3xl">📄</div>
-              <h3 class="text-sm font-bold text-slate-800">論文PDFが読み込まれていません</h3>
-              <p class="text-xs text-slate-500 leading-relaxed">Google Drive 同期で <code>01_Original_PDFs</code> から自動取得するか、手元のPDFファイルを選択してください。</p>
+              <h3 class="text-sm font-bold text-slate-800">論文PDFが未読込です</h3>
+              <p class="text-xs text-slate-500 leading-relaxed">Google Drive と同期すると `01_Original_PDFs` から自動取得されます。ローカルのPDFを直接開くこともできます。</p>
               <button onclick="document.getElementById('attach-pdf-input').click()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
                 📂 ローカルPDFを選択して開く
               </button>
@@ -480,22 +500,22 @@
         </div>
       </section>
 
-      <!-- RIGHT PANE: Handwriting Note PDF & Markdown Editor -->
+      <!-- RIGHT PANE: Linked Handwritten Note PDF / Markdown Editor -->
       <section id="ws-right-pane" class="flex-1 flex flex-col min-w-0 min-h-0 bg-white">
-        <div class="h-10 bg-slate-50 border-b border-slate-200 px-3 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
-          <div class="inline-flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-semibold shrink-0">
-            <button id="btn-right-tab-hw" class="px-2.5 py-1 rounded-md bg-white text-indigo-700 shadow-2xs">✍️ 手書きノート</button>
+        <!-- Right Pane Top Switcher -->
+        <div class="h-10 bg-slate-50 border-b border-slate-200 px-3 flex items-center justify-between gap-2 shrink-0">
+          <div class="inline-flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-semibold">
+            <button id="btn-right-tab-hw" class="px-2.5 py-1 rounded-md bg-white text-indigo-700 shadow-2xs">📓 手書きノート PDF</button>
             <button id="btn-right-tab-md" class="px-2.5 py-1 rounded-md text-slate-600">📝 Markdown メモ</button>
           </div>
 
-          <!-- Handwriting Controls -->
-          <div id="right-hw-controls" class="flex items-center gap-1.5 shrink-0">
-            <select id="hw-paper-template" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-700">
+          <!-- Handwritten Note Controls -->
+          <div id="right-hw-controls" class="flex items-center gap-1.5">
+            <select id="hw-paper-template" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-medium text-slate-700" title="新規作成時の用紙設定">
               <option value="a4p-grid">A4縦・5mm方眼</option>
               <option value="a4p-dot">A4縦・ドット方眼</option>
               <option value="a4p-blank">A4縦・白紙</option>
               <option value="a4l-grid">A4横・5mm方眼</option>
-              <option value="a4l-dot">A4横・ドット方眼</option>
               <option value="a4l-blank">A4横・白紙</option>
             </select>
             <button id="btn-hw-add-page" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700">
@@ -505,48 +525,48 @@
             <span id="right-zoom-label" class="text-[11px] font-semibold text-slate-600 w-9 text-center">100%</span>
             <button id="btn-hw-zoom-in" class="w-6 h-6 rounded-lg bg-white border border-slate-200 text-xs font-bold">＋</button>
             <button id="btn-save-hw-pdf" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-2xs transition">
-              💾 ノート保存 &amp; Drive同期
+              💾 保存 &amp; Drive同期
             </button>
           </div>
 
           <!-- Markdown Controls -->
-          <div id="right-md-controls" class="hidden flex items-center gap-1.5 shrink-0">
-            <button id="btn-md-insert-template" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700">
-              📋 テンプレート
-            </button>
-            <button id="btn-insert-citekey" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-indigo-700">
-              [[引用キー]]
-            </button>
+          <div id="right-md-controls" class="hidden flex items-center gap-1.5">
             <div class="inline-flex bg-slate-200/80 p-0.5 rounded-lg text-[11px] font-semibold">
               <button data-mdmode="edit" class="md-mode-btn px-2 py-0.5 rounded-md text-slate-600">編集</button>
               <button data-mdmode="split" class="md-mode-btn px-2 py-0.5 rounded-md bg-white text-slate-900 shadow-2xs">分割</button>
               <button data-mdmode="preview" class="md-mode-btn px-2 py-0.5 rounded-md text-slate-600">プレビュー</button>
             </div>
+            <button id="btn-insert-citekey" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-indigo-700">
+              [[引用挿入]]
+            </button>
             <button id="btn-save-md" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition">
-              💾 MD保存 &amp; Drive同期
+              💾 保存 &amp; Drive同期
             </button>
           </div>
         </div>
 
-        <!-- Right Body A: Handwritten PDF -->
+        <!-- Right Pane Body A: Handwritten Note PDF Canvas -->
         <div id="right-hw-body" class="pdf-viewport flex-1 p-4 relative">
           <div id="right-hw-pages" class="space-y-4"></div>
         </div>
 
-        <!-- Right Body B: Markdown Editor + Preview + Backlinks -->
+        <!-- Right Pane Body B: Markdown Editor + Preview + Backlinks -->
         <div id="right-md-body" class="hidden flex-1 flex flex-col min-h-0 overflow-hidden">
           <div class="flex-1 flex flex-col sm:flex-row min-h-0 overflow-hidden relative">
+            <!-- Editor Pane -->
             <div id="md-editor-wrap" class="flex-1 flex flex-col min-h-0 border-b sm:border-b-0 sm:border-r border-slate-200 relative">
-              <textarea id="md-textarea" placeholder="# 研究メモ&#10;&#10;[[citationKey]] と入力すると文献候補が自動補完されます。" class="flex-1 w-full p-4 font-mono text-xs sm:text-sm leading-relaxed text-slate-800 bg-white focus:outline-none resize-none select-text"></textarea>
+              <textarea id="md-textarea" placeholder="# 研究メモ&#10;&#10;関連論文は [[citationKey]] のように入力すると候補が自動表示され、クリックでジャンプできます。" class="flex-1 w-full p-4 font-mono text-xs sm:text-sm leading-relaxed text-slate-800 bg-white focus:outline-none resize-none select-text"></textarea>
+              <!-- [[citekey]] Autocomplete Popup -->
               <div id="md-autocomplete" class="hidden absolute left-4 bottom-4 w-72 max-h-48 overflow-y-auto bg-white rounded-xl shadow-lg border border-slate-200 z-30 p-1"></div>
             </div>
+            <!-- Live Preview Pane -->
             <div id="md-preview-wrap" class="flex-1 overflow-y-auto p-4 bg-slate-50/50 md-preview text-sm text-slate-800 select-text"></div>
           </div>
 
-          <!-- Backlinks List -->
+          <!-- Backlinks Footer Panel -->
           <div class="bg-slate-50 border-t border-slate-200 px-4 py-2.5 shrink-0 max-h-32 overflow-y-auto">
             <div class="text-[11px] font-bold text-slate-600 mb-1 flex items-center justify-between">
-              <span>🔗 被リンク (Backlinks)</span>
+              <span>🔗 被リンク (Backlinks — この文献・ノートを参照しているメモ)</span>
               <span id="md-backlinks-count" class="text-slate-400">0 件</span>
             </div>
             <div id="md-backlinks-list" class="flex flex-wrap gap-1.5"></div>
@@ -562,45 +582,54 @@
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
         <div class="flex items-center gap-2">
           <span class="text-lg">⚙️</span>
-          <h2 class="text-sm font-bold text-slate-900">Google Drive 同期設定</h2>
+          <h2 class="text-sm font-bold text-slate-900">Google Drive 自動同期設定</h2>
         </div>
         <button id="btn-close-drive-modal" class="w-7 h-7 rounded-lg hover:bg-slate-200 text-slate-500 text-sm font-bold">✕</button>
       </div>
 
       <div class="p-5 overflow-y-auto space-y-4 text-xs select-text">
+        <!-- 1. OAuth Client ID -->
         <div>
-          <label class="block font-bold text-slate-700 mb-1">Google OAuth クライアント ID</label>
+          <label class="block font-bold text-slate-700 mb-1">1. Google OAuth クライアント ID</label>
           <input id="cfg-client-id" type="text" placeholder="例: 123456789012-xxxxxxxxxxxx.apps.googleusercontent.com" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:border-indigo-500 focus:outline-none" />
+          <p class="text-[11px] text-slate-500 mt-1">Google Cloud Console の「認証情報」→「OAuth 2.0 クライアント ID（ウェブアプリケーション）」で発行した ID を貼り付けてください。</p>
         </div>
 
+        <!-- 2. Root Folder Name -->
         <div>
-          <label class="block font-bold text-slate-700 mb-1">ルートフォルダ名</label>
+          <label class="block font-bold text-slate-700 mb-1">2. Google Drive ルートフォルダ名</label>
           <input id="cfg-root-folder" type="text" value="ReferenceStudio" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs focus:border-indigo-500 focus:outline-none" />
-          <p class="text-[11px] text-slate-500 mt-1">マイドライブ直下にこのフォルダと <code>01_Original_PDFs</code> 〜 <code>04_Markdown_Notes</code> が自動構成されます。</p>
+          <p class="text-[11px] text-slate-500 mt-1">マイドライブ直下にこのフォルダと <code>01_Original_PDFs</code> 〜 <code>04_Markdown_Notes</code> が自動認識・作成されます。</p>
         </div>
 
+        <!-- 3. Auto Upload Sync Toggle -->
         <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
           <div>
-            <div class="font-bold text-slate-800">変更時の自動アップロード同期</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">ステータス変更・Markdown・PDF保存時に自動反映</div>
+            <div class="font-bold text-slate-800">3. 変更時の自動アップロード同期 (デバウンス保存)</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">ステータス変更・Markdown編集・PDF保存時に自動で Drive へ反映します</div>
           </div>
           <input id="cfg-auto-sync" type="checkbox" checked class="w-4 h-4 accent-indigo-600 rounded cursor-pointer" />
         </div>
 
+        <!-- 4. Origin URL Copy Helper -->
         <div class="bg-indigo-50/70 p-3 rounded-xl border border-indigo-200/80 space-y-1.5">
-          <div class="font-bold text-indigo-900">Google Cloud Console「承認済みの JavaScript 生成元」用</div>
+          <div class="font-bold text-indigo-900">Google Cloud Console「承認済みの JavaScript 生成元」設定用 URL</div>
           <div class="flex items-center gap-2">
             <code id="cfg-origin-display" class="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 font-mono text-[11px] text-slate-800 truncate"></code>
             <button id="btn-copy-origin" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0 transition">
               📋 オリジンURLをコピー
             </button>
           </div>
+          <p class="text-[11px] text-indigo-800/80 leading-relaxed">
+            ※ OAuth 同意画面の「テストユーザー」に同期先 Gmail アドレスを登録したうえで、上記オリジン URL を許可リストに追加してください。
+          </p>
         </div>
 
-        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+        <!-- Connection Info Box -->
+        <div id="drive-account-status-box" class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
           <div>
-            <div class="font-bold text-slate-700">接続ステータス</div>
-            <div id="drive-modal-conn-detail" class="text-[11px] text-slate-500 mt-0.5">未接続</div>
+            <div class="font-bold text-slate-700">現在の接続状態</div>
+            <div id="drive-modal-conn-detail" class="text-[11px] text-slate-500 mt-0.5">未接続（設定保存後にサインインしてください）</div>
           </div>
           <button id="btn-drive-signout" class="hidden px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold hover:bg-rose-100">
             切断
@@ -610,14 +639,14 @@
 
       <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
         <button id="btn-download-html" class="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">
-          💾 index.html をダウンロード
+          💾 クライアントID埋込済 index.html をダウンロード
         </button>
         <div class="flex items-center gap-2">
           <button id="btn-save-drive-cfg" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">
-            💾 設定を保存
+            設定を保存
           </button>
           <button id="btn-drive-signin" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition">
-            🔗 サインインして同期
+            🔗 Google Drive にサインインして接続
           </button>
         </div>
       </div>
@@ -630,7 +659,7 @@
       <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
         <div>
           <h2 class="text-sm font-bold text-slate-900">my_library.bib プレビュー</h2>
-          <p class="text-[11px] text-slate-500">読み取り専用の __reference.bib と分離して自動管理される BibTeX</p>
+          <p class="text-[11px] text-slate-500">原本 __reference.bib を汚さず自動生成・同期される管理用 BibTeX</p>
         </div>
         <button id="btn-close-bib-modal" class="w-7 h-7 rounded-lg hover:bg-slate-200 text-slate-500 text-sm font-bold">✕</button>
       </div>
@@ -648,7 +677,7 @@
     </div>
   </div>
 
-  <!-- ================= TOAST CONTAINER ================= -->
+  <!-- ================= TOAST NOTIFICATION ================= -->
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
 <script>
@@ -656,10 +685,13 @@
   'use strict';
 
   // =========================================================================
-  // 1. EMBEDDABLE DEFAULTS & CONSTANTS
+  // 1. CONSTANTS & EMBEDDED CONFIGURATION
   // =========================================================================
-  const DEFAULT_GOOGLE_CLIENT_ID = '';
-  const DEFAULT_ROOT_FOLDER_NAME = 'ReferenceStudio';
+  const EMBEDDED_DRIVE_CONFIG = {
+    clientId: "",
+    rootFolderName: "ReferenceStudio",
+    autoSync: true
+  };
 
   const PDFJS_VER = '3.11.174';
   const CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/cmaps/`;
@@ -670,8 +702,13 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc = WORKER_URL;
   }
 
-  const GDRIVE_CFG_KEY = 'refstudio_gdrive_config_v2';
-  const STROKE_PAYLOAD_PREFIX = 'REFSTUDIO_INK_V1:';
+  const GDRIVE_CFG_KEY = 'refstudio_gdrive_config';
+  const STROKE_PAYLOAD_PREFIX = 'REFSTUDIO_INK_V2:';
+  const LEGACY_PAYLOAD_PREFIX = 'REFSTUDIO_INK_V1:';
+  const MAX_CANVAS_DIM = 2400;
+  const MAX_GRID_LINES = 250;
+  const MAX_EMBEDDED_JSON_BYTES = 1800000; // 1.8MB safety cap for PDF metadata
+
   const SUBFOLDERS = [
     '01_Original_PDFs',
     '02_Annotated_PDFs',
@@ -680,14 +717,14 @@
   ];
 
   // =========================================================================
-  // 2. APPLICATION STATE
+  // 2. STATE MANAGEMENT
   // =========================================================================
   const state = {
-    view: 'library', // 'library' | 'workspace'
-    entries: {},     // citationKey -> BibEntry
+    view: 'library',
+    entries: {},
     standaloneNotes: {
-      handwritten: {}, // id -> { id, title, fileName, driveFileId, updatedAt }
-      markdown: {}     // id -> { id, title, fileName, driveFileId, content, updatedAt }
+      handwritten: {},
+      markdown: {}
     },
     filter: {
       smart: 'all',
@@ -696,40 +733,35 @@
       sort: 'added'
     },
     selectedKey: null,
-    selectedStandalone: null, // { type: 'hw' | 'md', id }
+    selectedStandalone: null,
     drive: {
-      config: {
-        clientId: DEFAULT_GOOGLE_CLIENT_ID,
-        rootFolderName: DEFAULT_ROOT_FOLDER_NAME,
-        autoSync: true
-      },
+      config: { ...EMBEDDED_DRIVE_CONFIG },
       tokenClient: null,
       accessToken: null,
       tokenExpiresAt: 0,
-      status: 'disconnected', // 'disconnected' | 'syncing' | 'synced' | 'error'
-      folders: {},            // { root: id, '01_Original_PDFs': id, ... }
+      status: 'disconnected',
+      folders: {},
       fileIndex: {
         referenceBibId: null,
         myLibraryBibId: null,
-        origPdfs: {},         // filename -> driveFileObj
-        annotPdfs: {},        // filename -> driveFileObj
-        hwNotes: {},          // filename -> driveFileObj
-        mdNotes: {}           // filename -> driveFileObj
+        origPdfs: {},
+        annotPdfs: {},
+        hwNotes: {},
+        mdNotes: {}
       }
     },
     workspace: {
-      layout: 'split',        // 'split' | 'left-only' | 'right-only'
-      leftLayer: 'orig',      // 'orig' | 'annot'
-      rightTab: 'hw',         // 'hw' | 'md'
-      mdMode: 'split',        // 'edit' | 'split' | 'preview'
-      tool: 'pen',            // 'view' | 'pen' | 'highlighter' | 'eraser'
+      layout: 'split',
+      leftLayer: 'orig',
+      rightTab: 'hw',
+      mdMode: 'split',
+      tool: 'pen',
       color: '#0f172a',
-      width: 2.6,
+      width: 2.8,
       pencilOnly: true,
       leftDoc: {
         pdfBytes: null,
         pdfDoc: null,
-        currentPage: 1,
         zoom: 1.0,
         strokesByPage: {},
         undoStack: [],
@@ -750,8 +782,10 @@
   };
 
   // =========================================================================
-  // 3. UTILITIES (Toast, Storage, Normalization, Clipboard)
+  // 3. UTILITIES (Toast, Storage Safe Wrappers, Canvas Cleanup)
   // =========================================================================
+  let progressToastEl = null;
+
   function showToast(msg, type = 'info') {
     const container = document.getElementById('toast-container');
     const el = document.createElement('div');
@@ -771,6 +805,44 @@
     }, 2800);
   }
 
+  function setProgressToast(msg) {
+    const container = document.getElementById('toast-container');
+    if (!msg) {
+      if (progressToastEl) {
+        progressToastEl.remove();
+        progressToastEl = null;
+      }
+      return;
+    }
+    if (!progressToastEl) {
+      progressToastEl = document.createElement('div');
+      progressToastEl.className = 'px-3.5 py-2 rounded-xl text-xs font-bold shadow-lg border bg-indigo-700 text-white border-indigo-400 flex items-center gap-2';
+      container.appendChild(progressToastEl);
+    }
+    progressToastEl.textContent = `⏳ ${msg}`;
+  }
+
+  function releaseCanvasesInContainer(container) {
+    if (!container) return;
+    const canvases = container.querySelectorAll('canvas');
+    canvases.forEach(c => {
+      c.width = 0;
+      c.height = 0;
+    });
+    container.innerHTML = '';
+  }
+
+  function computeCappedCanvasSize(cssW, cssH, requestedDpr) {
+    const maxSide = Math.max(cssW * requestedDpr, cssH * requestedDpr);
+    const scaleFactor = maxSide > MAX_CANVAS_DIM ? (MAX_CANVAS_DIM / maxSide) : 1.0;
+    const effectiveDpr = requestedDpr * scaleFactor;
+    return {
+      width: Math.max(1, Math.floor(cssW * effectiveDpr)),
+      height: Math.max(1, Math.floor(cssH * effectiveDpr)),
+      effectiveDpr
+    };
+  }
+
   function safeLocalGet(key) {
     try { return localStorage.getItem(key); } catch (_) { return null; }
   }
@@ -779,15 +851,18 @@
   }
 
   function loadDriveConfig() {
+    state.drive.config = {
+      clientId: (EMBEDDED_DRIVE_CONFIG.clientId || '').trim(),
+      rootFolderName: (EMBEDDED_DRIVE_CONFIG.rootFolderName || 'ReferenceStudio').trim() || 'ReferenceStudio',
+      autoSync: EMBEDDED_DRIVE_CONFIG.autoSync !== false
+    };
     const raw = safeLocalGet(GDRIVE_CFG_KEY);
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
-        state.drive.config = {
-          clientId: (parsed.clientId || DEFAULT_GOOGLE_CLIENT_ID || '').trim(),
-          rootFolderName: (parsed.rootFolderName || DEFAULT_ROOT_FOLDER_NAME || 'ReferenceStudio').trim(),
-          autoSync: parsed.autoSync !== false
-        };
+        if (parsed.clientId) state.drive.config.clientId = parsed.clientId.trim();
+        if (parsed.rootFolderName) state.drive.config.rootFolderName = parsed.rootFolderName.trim();
+        if (typeof parsed.autoSync === 'boolean') state.drive.config.autoSync = parsed.autoSync;
       } catch (_) {}
     }
   }
@@ -796,44 +871,20 @@
     safeLocalSet(GDRIVE_CFG_KEY, JSON.stringify(state.drive.config));
   }
 
-  function copyTextToClipboard(text, successMsg = 'コピーしました') {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand('copy');
-      showToast(successMsg, 'success');
-    } catch (_) {
-      showToast('コピーに失敗しました', 'error');
-    }
-    ta.remove();
-  }
-
   function escapeHtml(str) {
     return String(str || '').replace(/[&<>"']/g, m => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[m]));
   }
 
-  function normalizeFilenameKey(name) {
-    return String(name || '')
-      .normalize('NFC')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase();
-  }
-
-  function stripPdfExtension(name) {
-    return String(name || '').replace(/\.pdf$/i, '');
+  function yieldToMainThread() {
+    return new Promise(resolve => setTimeout(resolve, 0));
   }
 
   // =========================================================================
   // 4. INDEXEDDB PERSISTENCE
   // =========================================================================
-  const DB_NAME = 'ReferenceStudioDB_v2';
+  const DB_NAME = 'ReferenceStudioDB_v1';
   let dbPromise = null;
 
   function openDB() {
@@ -909,33 +960,8 @@
   }
 
   // =========================================================================
-  // 5. FLEXIBLE TWO-LAYER BIBTEX ENGINE (__reference.bib + my_library.bib)
+  // 5. TWO-LAYER BIBTEX PARSER, MERGER & SERIALIZER (Supports unbraced values, escapes, multi-line)
   // =========================================================================
-  function findMatchingBrace(str, openIdx) {
-    let depth = 0;
-    let inQuote = false;
-    for (let i = openIdx; i < str.length; i++) {
-      const ch = str[i];
-      if (ch === '\\') {
-        i++; // Skip escaped char like \_ or \" or \{
-        continue;
-      }
-      if (ch === '"') inQuote = !inQuote;
-      if (!inQuote) {
-        if (ch === '{') depth++;
-        else if (ch === '}') {
-          depth--;
-          if (depth === 0) return i;
-        }
-      }
-    }
-    return -1;
-  }
-
-  /**
-   * Balanced-brace BibTeX parser handling unbraced values (`month = Oct,`, `year = 2026,`),
-   * line wraps, escaped underscores (`\_`), and JabRef `file = {:filename.pdf:PDF}` fields.
-   */
   function parseBibTeX(bibText, isMaster = true) {
     const entries = {};
     if (!bibText || !bibText.trim()) return entries;
@@ -971,31 +997,26 @@
 
       const citationKey = body.slice(0, firstComma).trim();
       const fieldsStr = body.slice(firstComma + 1);
-      const fields = parseBibFieldsFlexible(fieldsStr);
+      const fields = parseBibFields(fieldsStr);
 
       if (citationKey) {
-        // Parse JabRef `file` field: e.g. `:Author - Title.pdf:PDF` or `Desc:path/file.pdf:PDF`
         let origPdfName = '';
-        const rawFileField = fields.file_orig || fields.file || '';
-        if (rawFileField) {
-          const firstItem = rawFileField.split(';')[0];
-          const parts = firstItem.split(':');
-          const rawPath = parts.length >= 2 ? parts[1] : parts[0];
-          origPdfName = rawPath.split(/[\\/]/).pop().replace(/\\_/g, '_').trim();
+        if (fields.file) {
+          const fileItems = fields.file.split(';');
+          for (const item of fileItems) {
+            const parts = item.split(':');
+            const rawPath = parts.length >= 2 ? parts[1] : parts[0];
+            const candidate = rawPath.replace(/\\:/g, ':').split(/[\\/]/).pop().trim();
+            if (candidate && candidate.toLowerCase().endsWith('.pdf')) {
+              origPdfName = candidate;
+              break;
+            }
+          }
         }
 
-        // Ignore JabRef `groups = {...}` when building user `keywords` tags!
-        const kwSource = !isMaster ? (fields.keywords || fields.tags || '') : '';
-        const keywords = kwSource
-          ? kwSource.split(/[,;]/).map(t => t.trim()).filter(Boolean)
-          : [];
-
-        const collections = (!isMaster && fields.collections)
-          ? fields.collections.split(/[,;]/).map(t => t.trim()).filter(Boolean)
-          : [];
-
-        const related = (!isMaster && fields.related)
-          ? fields.related.split(/[,;]/).map(t => t.trim()).filter(Boolean)
+        // Explicitly ignore JabRef `groups` field when reading master __reference.bib
+        const customTags = (!isMaster && fields.tags)
+          ? fields.tags.split(',').map(t => t.trim()).filter(Boolean)
           : [];
 
         entries[citationKey] = {
@@ -1004,8 +1025,6 @@
           title: cleanBibValue(fields.title || citationKey),
           author: cleanBibValue(fields.author || '著者不明'),
           year: cleanBibValue(fields.year || ''),
-          month: cleanBibValue(fields.month || ''),
-          volume: cleanBibValue(fields.volume || ''),
           venue: cleanBibValue(fields.journal || fields.booktitle || fields.publisher || ''),
           doi: cleanBibValue(fields.doi || ''),
           origPdfName,
@@ -1013,17 +1032,15 @@
             ? fields.readstatus : 'unread',
           important: (!isMaster && fields.important === 'true'),
           rating: (!isMaster && fields.rating) ? Math.min(5, Math.max(0, parseInt(fields.rating, 10) || 0)) : 0,
-          keywords,
-          collections,
-          related,
+          tags: customTags,
           summary: (!isMaster && fields.summary) ? cleanBibValue(fields.summary) : '',
           orphaned: (!isMaster && fields.orphaned === 'true'),
           addedOrder: Date.now(),
           assets: {
             orig: Boolean(origPdfName),
-            annot: Boolean(!isMaster && fields.file_annot),
-            hw: Boolean(!isMaster && fields.file_ink),
-            md: Boolean(!isMaster && fields.file_md)
+            annot: false,
+            hw: false,
+            md: false
           }
         };
       }
@@ -1032,18 +1049,38 @@
     return entries;
   }
 
-  function parseBibFieldsFlexible(str) {
+  function findMatchingBrace(str, openIdx) {
+    let depth = 0;
+    let inQuote = false;
+    for (let i = openIdx; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === '\\') {
+        i++; // Skip escaped char (\{, \}, \")
+        continue;
+      }
+      if (ch === '"' && depth === 1) {
+        inQuote = !inQuote;
+      }
+      if (!inQuote) {
+        if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) return i;
+        }
+      }
+    }
+    return -1;
+  }
+
+  function parseBibFields(str) {
     const fields = {};
     let i = 0;
     const n = str.length;
-
     while (i < n) {
       while (i < n && /[\s,]/.test(str[i])) i++;
       if (i >= n) break;
-
       const eq = str.indexOf('=', i);
       if (eq === -1) break;
-
       const key = str.slice(i, eq).trim().toLowerCase();
       i = eq + 1;
       while (i < n && /\s/.test(str[i])) i++;
@@ -1052,13 +1089,9 @@
       let val = '';
       if (str[i] === '{') {
         const end = findMatchingBrace(str, i);
-        if (end === -1) {
-          val = str.slice(i + 1);
-          i = n;
-        } else {
-          val = str.slice(i + 1, end);
-          i = end + 1;
-        }
+        if (end === -1) break;
+        val = str.slice(i + 1, end);
+        i = end + 1;
       } else if (str[i] === '"') {
         let end = i + 1;
         while (end < n) {
@@ -1069,16 +1102,12 @@
         val = str.slice(i + 1, end);
         i = end + 1;
       } else {
-        // Unbraced value (e.g., `month = Oct,`, `year = 2026,`, `volume = 562`)
+        // Unbraced bare value (e.g. month = Oct, year = 2024,)
         let end = i;
-        while (end < n && str[end] !== ',' && str[end] !== '}') end++;
+        while (end < n && str[end] !== ',' && str[end] !== '\n' && str[end] !== '\r') end++;
         val = str.slice(i, end).trim();
-        i = end;
+        i = end + 1;
       }
-
-      // Skip trailing comma/whitespace cleanly
-      while (i < n && /[\s,]/.test(str[i])) i++;
-
       if (key) fields[key] = val;
     }
     return fields;
@@ -1086,49 +1115,10 @@
 
   function cleanBibValue(v) {
     return String(v || '')
-      .replace(/\\_/g, '_')
-      .replace(/\\&/g, '&')
-      .replace(/\\"/g, '"')
+      .replace(/\\([&%$#_{}])/g, '$1')
       .replace(/[{}]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
-  }
-
-  /**
-   * Match original PDF in `01_Original_PDFs` using NFC normalization, collapsed whitespace,
-   * exact filename, basename, `<citekey>.pdf`, and `<citekey> - ` prefix fallback.
-   */
-  function matchOriginalPdfFile(entry, origPdfsMap) {
-    const files = Object.values(origPdfsMap || {});
-    if (!files.length) return null;
-
-    const targetNorm = normalizeFilenameKey(entry.origPdfName);
-    const targetBaseNorm = normalizeFilenameKey(stripPdfExtension(entry.origPdfName));
-    const keyNorm = normalizeFilenameKey(entry.citationKey);
-    const keyPdfNorm = `${keyNorm}.pdf`;
-    const keyPrefixNorm = `${keyNorm} - `;
-
-    // 1. Exact filename match (normalized)
-    if (targetNorm) {
-      const exact = files.find(f => normalizeFilenameKey(f.name) === targetNorm);
-      if (exact) return exact;
-    }
-
-    // 2. Basename match (ignoring extension case/normalization)
-    if (targetBaseNorm) {
-      const baseMatch = files.find(f => normalizeFilenameKey(stripPdfExtension(f.name)) === targetBaseNorm);
-      if (baseMatch) return baseMatch;
-    }
-
-    // 3. `<citekey>.pdf` match
-    const keyExact = files.find(f => normalizeFilenameKey(f.name) === keyPdfNorm);
-    if (keyExact) return keyExact;
-
-    // 4. `<citekey> - ` prefix fallback
-    const prefixMatch = files.find(f => normalizeFilenameKey(f.name).startsWith(keyPrefixNorm));
-    if (prefixMatch) return prefixMatch;
-
-    return null;
   }
 
   function mergeBibLibraries(masterEntries, remoteMyLibEntries) {
@@ -1140,17 +1130,16 @@
       const baseUser = existingLocal[key] || remoteMyLibEntries[key] || {};
       merged[key] = {
         ...mEntry,
+        origPdfName: mEntry.origPdfName || baseUser.origPdfName || '',
         readstatus: baseUser.readstatus || 'unread',
         important: Boolean(baseUser.important),
         rating: baseUser.rating || 0,
-        keywords: Array.isArray(baseUser.keywords) ? [...baseUser.keywords] : [],
-        collections: Array.isArray(baseUser.collections) ? [...baseUser.collections] : [],
-        related: Array.isArray(baseUser.related) ? [...baseUser.related] : [],
+        tags: Array.isArray(baseUser.tags) ? [...baseUser.tags] : [],
         summary: baseUser.summary || '',
         orphaned: false,
         addedOrder: baseUser.addedOrder || (Date.now() + orderCounter++),
         assets: {
-          orig: Boolean(mEntry.origPdfName || baseUser.assets?.orig),
+          orig: Boolean(mEntry.origPdfName || baseUser.origPdfName || baseUser.assets?.orig),
           annot: Boolean(baseUser.assets?.annot),
           hw: Boolean(baseUser.assets?.hw),
           md: Boolean(baseUser.assets?.md)
@@ -1179,7 +1168,7 @@
   function serializeMyLibraryBib() {
     const lines = [
       '% Encoding: UTF-8',
-      '% Auto-generated by ReferenceStudio (Separated from read-only __reference.bib)',
+      '% Auto-generated by ReferenceStudio (Do not edit master __reference.bib directly)',
       ''
     ];
     const sortedKeys = Object.keys(state.entries).sort();
@@ -1191,17 +1180,12 @@
         e.year ? `  year         = {${e.year}}` : null,
         e.venue ? `  journal      = {${e.venue}}` : null,
         e.doi ? `  doi          = {${e.doi}}` : null,
+        e.origPdfName ? `  file         = {:${e.origPdfName}:PDF}` : null,
         `  readstatus   = {${e.readstatus || 'unread'}}`,
-        `  rating       = {${e.rating || 0}}`,
         `  important    = {${e.important ? 'true' : 'false'}}`,
-        (e.keywords && e.keywords.length) ? `  keywords     = {${e.keywords.join(', ')}}` : null,
-        (e.collections && e.collections.length) ? `  collections  = {${e.collections.join(', ')}}` : null,
+        e.rating ? `  rating       = {${e.rating}}` : null,
+        (e.tags && e.tags.length) ? `  tags         = {${e.tags.join(', ')}}` : null,
         e.summary ? `  summary      = {${e.summary.replace(/[{}]/g, '')}}` : null,
-        e.origPdfName ? `  file_orig    = {${e.origPdfName}}` : null,
-        e.assets?.annot ? `  file_annot   = {${key}_annotated.pdf}` : null,
-        e.assets?.hw ? `  file_ink     = {${key}_note.pdf}` : null,
-        e.assets?.md ? `  file_md      = {${key}.md}` : null,
-        (e.related && e.related.length) ? `  related      = {${e.related.join(', ')}}` : null,
         e.orphaned ? `  orphaned     = {true}` : null
       ].filter(Boolean);
 
@@ -1212,19 +1196,8 @@
     return lines.join('\n');
   }
 
-  function formatSingleBibEntry(e) {
-    const fields = [
-      `  title   = {${e.title || e.citationKey}}`,
-      `  author  = {${e.author || ''}}`,
-      e.year ? `  year    = {${e.year}}` : null,
-      e.venue ? `  journal = {${e.venue}}` : null,
-      e.doi ? `  doi     = {${e.doi}}` : null
-    ].filter(Boolean);
-    return `@${e.entryType || 'Article'}{${e.citationKey},\n${fields.join(',\n')}\n}`;
-  }
-
   // =========================================================================
-  // 6. GOOGLE IDENTITY SERVICES & GOOGLE DRIVE API v3 (uploadType=media FIX)
+  // 6. GOOGLE IDENTITY SERVICES (GIS) & GOOGLE DRIVE REST API v3 (2-Step Upload + 401 Refresh)
   // =========================================================================
   let gisScriptLoaded = false;
 
@@ -1243,7 +1216,10 @@
       script.src = 'https://accounts.google.com/gsi/client';
       script.async = true;
       script.defer = true;
-      script.onload = () => { gisScriptLoaded = true; resolve(true); };
+      script.onload = () => {
+        gisScriptLoaded = true;
+        resolve(true);
+      };
       script.onerror = () => resolve(false);
       document.head.appendChild(script);
     });
@@ -1258,17 +1234,17 @@
     icon.classList.remove('animate-spin');
     if (status === 'synced') {
       dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-      text.textContent = customLabel || '同期済み';
+      text.textContent = customLabel || '☁️ 同期済み';
     } else if (status === 'syncing') {
       dot.className = 'w-2 h-2 rounded-full bg-indigo-500';
-      text.textContent = customLabel || '同期中...';
+      text.textContent = customLabel || '☁️ 同期中...';
       icon.classList.add('animate-spin');
     } else if (status === 'error') {
       dot.className = 'w-2 h-2 rounded-full bg-rose-500';
-      text.textContent = customLabel || 'エラー';
+      text.textContent = customLabel || '☁️ 同期エラー';
     } else {
       dot.className = 'w-2 h-2 rounded-full bg-slate-400';
-      text.textContent = customLabel || '未接続';
+      text.textContent = customLabel || '☁️ 未接続 (ローカル)';
     }
   }
 
@@ -1276,69 +1252,55 @@
     return Boolean(state.drive.accessToken && Date.now() < state.drive.tokenExpiresAt - 15000);
   }
 
-  async function requestTokenSilently() {
-    if (!state.drive.tokenClient) return false;
-    return new Promise((resolve) => {
-      const prevCallback = state.drive.tokenClient.callback;
-      const timer = setTimeout(() => {
-        state.drive.tokenClient.callback = prevCallback;
-        resolve(false);
-      }, 6000);
-      state.drive.tokenClient.callback = (resp) => {
-        clearTimeout(timer);
-        state.drive.tokenClient.callback = prevCallback;
-        if (resp && resp.access_token) {
-          state.drive.accessToken = resp.access_token;
-          state.drive.tokenExpiresAt = Date.now() + (Number(resp.expires_in || 3500) * 1000);
-          resolve(true);
-        } else {
-          resolve(false);
-        }
-      };
-      try {
-        state.drive.tokenClient.requestAccessToken({ prompt: '' });
-      } catch (_) {
-        clearTimeout(timer);
-        resolve(false);
+  function requestAccessTokenInteractive(promptMode = '') {
+    return new Promise(async (resolve, reject) => {
+      const clientId = state.drive.config.clientId.trim();
+      if (!clientId) {
+        reject(new Error('Google OAuth クライアント ID が未設定です'));
+        return;
       }
+      const ok = await loadGisScript();
+      if (!ok || !window.google?.accounts?.oauth2) {
+        reject(new Error('Google 認証ライブラリの読込に失敗しました'));
+        return;
+      }
+      state.drive.tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive',
+        callback: (tokenResponse) => {
+          if (tokenResponse.error) {
+            reject(new Error(tokenResponse.error));
+            return;
+          }
+          state.drive.accessToken = tokenResponse.access_token;
+          state.drive.tokenExpiresAt = Date.now() + (Number(tokenResponse.expires_in || 3500) * 1000);
+          resolve(tokenResponse.access_token);
+        }
+      });
+      state.drive.tokenClient.requestAccessToken({ prompt: promptMode });
     });
   }
 
-  async function signInGoogleDrive(interactivePrompt = '') {
+  async function signInGoogleDrive() {
     const clientId = state.drive.config.clientId.trim();
     if (!clientId) {
-      showToast('先に Google OAuth クライアント ID を入力してください', 'warn');
+      showToast('先に Google OAuth クライアント ID を入力して保存してください', 'warn');
       openDriveSettingsModal();
       return;
     }
 
-    const ok = await loadGisScript();
-    if (!ok || !window.google?.accounts?.oauth2) {
-      showToast('Google 認証ライブラリの読込に失敗しました', 'error');
-      return;
+    try {
+      await requestAccessTokenInteractive('');
+      document.getElementById('drive-modal-conn-detail').textContent =
+        `接続済み（ルートフォルダ: ${state.drive.config.rootFolderName}）`;
+      document.getElementById('btn-drive-signout').classList.remove('hidden');
+      closeDriveSettingsModal();
+      showToast('Google Drive に接続しました', 'success');
+      await syncWithGoogleDrive();
+    } catch (err) {
+      setDriveSyncStatus('error');
+      showToast(`Google 認証エラー: ${err.message}`, 'error');
     }
-
-    state.drive.tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: 'https://www.googleapis.com/auth/drive',
-      callback: async (tokenResponse) => {
-        if (tokenResponse.error) {
-          setDriveSyncStatus('error');
-          showToast(`Google 認証エラー: ${tokenResponse.error}`, 'error');
-          return;
-        }
-        state.drive.accessToken = tokenResponse.access_token;
-        state.drive.tokenExpiresAt = Date.now() + (Number(tokenResponse.expires_in || 3500) * 1000);
-        document.getElementById('drive-modal-conn-detail').textContent =
-          `接続済み（ルート: ${state.drive.config.rootFolderName}）`;
-        document.getElementById('btn-drive-signout').classList.remove('hidden');
-        closeDriveSettingsModal();
-        showToast('Google Drive に接続しました', 'success');
-        await syncWithGoogleDrive();
-      }
-    });
-
-    state.drive.tokenClient.requestAccessToken({ prompt: interactivePrompt });
   }
 
   function signOutGoogleDrive() {
@@ -1349,60 +1311,51 @@
     state.drive.tokenExpiresAt = 0;
     state.drive.folders = {};
     setDriveSyncStatus('disconnected');
-    document.getElementById('drive-modal-conn-detail').textContent = '未接続';
+    document.getElementById('drive-modal-conn-detail').textContent = '未接続（設定保存後にサインインしてください）';
     document.getElementById('btn-drive-signout').classList.add('hidden');
     showToast('Google Drive から切断しました');
   }
 
-  /**
-   * Wrapper around fetch for Google Drive API with automatic 401 silent token refresh & clear re-auth prompt.
-   */
-  async function gdriveFetch(url, options = {}, allowRetry = true) {
-    if (!isDriveConnected()) {
-      const refreshed = await requestTokenSilently();
-      if (!refreshed) {
-        throw new Error('Google Drive に未接続です。「Drive設定」からサインインしてください。');
-      }
+  async function gdriveFetch(url, options = {}, allowRetry401 = true) {
+    if (!state.drive.accessToken) {
+      throw new Error('Google Drive に未接続です');
     }
-
     const headers = new Headers(options.headers || {});
     headers.set('Authorization', `Bearer ${state.drive.accessToken}`);
+    let res = await fetch(url, { ...options, headers });
 
-    const res = await fetch(url, { ...options, headers });
-
-    if (res.status === 401 && allowRetry) {
-      const refreshed = await requestTokenSilently();
-      if (refreshed) {
-        return await gdriveFetch(url, options, false);
+    if (res.status === 401 && allowRetry401 && state.drive.config.clientId) {
+      try {
+        await requestAccessTokenInteractive('');
+        const retryHeaders = new Headers(options.headers || {});
+        retryHeaders.set('Authorization', `Bearer ${state.drive.accessToken}`);
+        res = await fetch(url, { ...options, headers: retryHeaders });
+      } catch (_) {
+        state.drive.accessToken = null;
+        setDriveSyncStatus('disconnected', '☁️ 再認証が必要');
+        throw new Error('アクセストークンの有効期限が切れました。再度サインインしてください。');
       }
-      state.drive.accessToken = null;
-      setDriveSyncStatus('error', '再認証が必要');
-      showToast('Google Drive のセッションが期限切れです。再度サインインしてください。', 'warn');
-      openDriveSettingsModal();
-      throw new Error('401 Unauthorized: 再サインインが必要です');
     }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Drive API (${res.status}): ${errText.slice(0, 160)}`);
+      throw new Error(`Drive API (${res.status}): ${errText.slice(0, 140)}`);
     }
     return res;
   }
 
   async function ensureDriveFolder(name, parentId = 'root') {
-    const safeName = name.replace(/'/g, "\\'");
     const q = encodeURIComponent(
-      `name = '${safeName}' and mimeType = 'application/vnd.google-apps.folder' and '${parentId}' in parents and trashed = false`
+      `name = '${name.replace(/'/g, "\\'")}' and mimeType = 'application/vnd.google-apps.folder' and '${parentId}' in parents and trashed = false`
     );
     const res = await gdriveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`);
     const data = await res.json();
     if (data.files && data.files.length > 0) {
       return data.files[0].id;
     }
-
-    const createRes = await gdriveFetch('https://www.googleapis.com/drive/v3/files?fields=id,name', {
+    const createRes = await gdriveFetch('https://www.googleapis.com/drive/v3/files', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name,
         mimeType: 'application/vnd.google-apps.folder',
@@ -1413,23 +1366,6 @@
     return created.id;
   }
 
-  /**
-   * Ensures `ReferenceStudio` root folder and its 4 subfolders exist and caches their Drive folder IDs.
-   */
-  async function ensureDriveFolderStructure() {
-    const rootName = (state.drive.config.rootFolderName || DEFAULT_ROOT_FOLDER_NAME).trim();
-    const rootId = await ensureDriveFolder(rootName, 'root');
-    if (!rootId) throw new Error('ルートフォルダIDの取得に失敗しました');
-    state.drive.folders.root = rootId;
-
-    for (const sub of SUBFOLDERS) {
-      const subId = await ensureDriveFolder(sub, rootId);
-      if (!subId) throw new Error(`サブフォルダ ${sub} のID取得に失敗しました`);
-      state.drive.folders[sub] = subId;
-    }
-    return state.drive.folders;
-  }
-
   async function listDriveFilesInFolder(folderId) {
     const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
     const res = await gdriveFetch(
@@ -1437,14 +1373,6 @@
     );
     const data = await res.json();
     return data.files || [];
-  }
-
-  async function findDriveFileByNameInFolder(fileName, folderId) {
-    const safeName = fileName.replace(/'/g, "\\'");
-    const q = encodeURIComponent(`name = '${safeName}' and '${folderId}' in parents and trashed = false`);
-    const res = await gdriveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)`);
-    const data = await res.json();
-    return (data.files && data.files.length > 0) ? data.files[0] : null;
   }
 
   async function downloadDriveFileText(fileId) {
@@ -1459,79 +1387,63 @@
   }
 
   /**
-   * CRITICAL FIX:
-   * Never uses `uploadType=multipart` (`multipart/related`), which causes 400 Bad Request / CORS blocks.
-   * Uses JSON metadata creation (`POST /drive/v3/files`) + `uploadType=media` (`PATCH /upload/drive/v3/files/{id}?uploadType=media`).
+   * Two-step Google Drive file upload:
+   * 1) For new files: POST JSON metadata to /drive/v3/files to obtain fileId
+   * 2) Upload binary/text content via PATCH /upload/drive/v3/files/{fileId}?uploadType=media
    */
-  async function uploadOrUpdateDriveFile({ existingFileId, subfolderName, parentFolderId, fileName, mimeType, bodyData }) {
-    // 1. Resolve folder hierarchy to guarantee a valid non-empty folderId
-    let folderId = parentFolderId || (subfolderName ? state.drive.folders[subfolderName] : state.drive.folders.root);
-    if (!folderId) {
-      await ensureDriveFolderStructure();
-      folderId = subfolderName ? state.drive.folders[subfolderName] : state.drive.folders.root;
-    }
-    if (!folderId) {
-      throw new Error('保存先 Google Drive フォルダIDが取得できませんでした');
-    }
+  async function uploadOrUpdateDriveFile({ existingFileId, parentFolderId, fileName, mimeType, bodyData }) {
+    let targetId = existingFileId;
 
-    // 2. Check if file already exists in folderId
-    let fileId = existingFileId || null;
-    if (!fileId) {
-      const found = await findDriveFileByNameInFolder(fileName, folderId);
-      if (found && found.id) {
-        fileId = found.id;
-      }
-    }
-
-    const mediaBlob = new Blob([bodyData], { type: mimeType });
-
-    // 3. If file already exists: PATCH directly with uploadType=media
-    if (fileId) {
-      const updateRes = await gdriveFetch(
-        `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media&fields=id,name,modifiedTime`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': mimeType },
-          body: mediaBlob
-        }
-      );
-      return await updateRes.json();
-    }
-
-    // 4. If file is NEW:
-    // Step A: Create JSON metadata record
-    const metaRes = await gdriveFetch(
-      'https://www.googleapis.com/drive/v3/files?fields=id,name,modifiedTime',
-      {
+    if (!targetId) {
+      const metaRes = await gdriveFetch('https://www.googleapis.com/drive/v3/files?fields=id,name', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify({
           name: fileName,
-          mimeType: mimeType,
-          parents: [folderId]
+          mimeType,
+          parents: [parentFolderId]
         })
-      }
-    );
-    const created = await metaRes.json();
-    if (!created || !created.id) {
-      throw new Error('新規ファイルメタデータの作成に失敗しました');
+      });
+      const created = await metaRes.json();
+      targetId = created.id;
     }
 
-    // Step B: Upload media content via PATCH ?uploadType=media
-    const uploadRes = await gdriveFetch(
-      `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(created.id)}?uploadType=media&fields=id,name,modifiedTime`,
+    const mediaRes = await gdriveFetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(targetId)}?uploadType=media&fields=id,name,modifiedTime`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': mimeType },
-        body: mediaBlob
+        body: bodyData
       }
     );
-    return await uploadRes.json();
+    return await mediaRes.json();
   }
 
-  /**
-   * Full two-way synchronization with Google Drive
-   */
+  function findOriginalPdfInDriveIndex(entry, origPdfsMap) {
+    const candidates = [
+      entry.origPdfName,
+      `${entry.citationKey}.pdf`,
+      `${entry.citationKey.toLowerCase()}.pdf`
+    ].filter(Boolean);
+
+    for (const name of candidates) {
+      if (origPdfsMap[name]) return origPdfsMap[name];
+    }
+
+    // Flexible case-insensitive / prefix match
+    const keyLower = entry.citationKey.toLowerCase();
+    const expectedLower = (entry.origPdfName || '').toLowerCase();
+    for (const [fname, fileObj] of Object.entries(origPdfsMap)) {
+      const lower = fname.toLowerCase();
+      if (!lower.endsWith('.pdf')) continue;
+      if (expectedLower && lower === expectedLower) return fileObj;
+      if (lower === `${keyLower}.pdf` || lower.startsWith(`${keyLower}_`) || lower.startsWith(`${keyLower}-`)) {
+        return fileObj;
+      }
+    }
+    return null;
+  }
+
   async function syncWithGoogleDrive() {
     if (!isDriveConnected()) {
       openDriveSettingsModal();
@@ -1540,15 +1452,20 @@
 
     setDriveSyncStatus('syncing');
     try {
-      const folders = await ensureDriveFolderStructure();
-      const rootId = folders.root;
+      const rootName = state.drive.config.rootFolderName || 'ReferenceStudio';
+      const rootId = await ensureDriveFolder(rootName, 'root');
+      state.drive.folders.root = rootId;
+
+      for (const sub of SUBFOLDERS) {
+        state.drive.folders[sub] = await ensureDriveFolder(sub, rootId);
+      }
 
       const [rootFiles, origFiles, annotFiles, hwFiles, mdFiles] = await Promise.all([
         listDriveFilesInFolder(rootId),
-        listDriveFilesInFolder(folders['01_Original_PDFs']),
-        listDriveFilesInFolder(folders['02_Annotated_PDFs']),
-        listDriveFilesInFolder(folders['03_Handwritten_Notes']),
-        listDriveFilesInFolder(folders['04_Markdown_Notes'])
+        listDriveFilesInFolder(state.drive.folders['01_Original_PDFs']),
+        listDriveFilesInFolder(state.drive.folders['02_Annotated_PDFs']),
+        listDriveFilesInFolder(state.drive.folders['03_Handwritten_Notes']),
+        listDriveFilesInFolder(state.drive.folders['04_Markdown_Notes'])
       ]);
 
       const idx = state.drive.fileIndex;
@@ -1557,13 +1474,9 @@
       idx.hwNotes = Object.fromEntries(hwFiles.map(f => [f.name, f]));
       idx.mdNotes = Object.fromEntries(mdFiles.map(f => [f.name, f]));
 
-      // Look for `__reference.bib` (or fallback `reference.bib`) in `01_Original_PDFs` or root
-      const refBibFile =
-        idx.origPdfs['__reference.bib'] ||
-        rootFiles.find(f => f.name === '__reference.bib') ||
-        idx.origPdfs['reference.bib'];
+      // Support __reference.bib (primary) and reference.bib (fallback)
+      const refBibFile = idx.origPdfs['__reference.bib'] || idx.origPdfs['reference.bib'];
       const myLibFile = rootFiles.find(f => f.name === 'my_library.bib');
-
       idx.referenceBibId = refBibFile ? refBibFile.id : null;
       idx.myLibraryBibId = myLibFile ? myLibFile.id : null;
 
@@ -1583,21 +1496,22 @@
         mergeBibLibraries(masterEntries, remoteMyLib);
       }
 
-      // Match original PDFs & update 4-file status indicators
       const knownKeys = new Set(Object.keys(state.entries));
+
       for (const [key, entry] of Object.entries(state.entries)) {
-        const matchedOrig = matchOriginalPdfFile(entry, idx.origPdfs);
+        const matchedOrig = findOriginalPdfInDriveIndex(entry, idx.origPdfs);
+        const cachedOrig = await getCachedFileLocal(`orig:${key}`);
         if (matchedOrig) {
           entry.origPdfName = matchedOrig.name;
         }
-        const hasOrig = Boolean(matchedOrig);
+        const hasOrig = Boolean(matchedOrig || (cachedOrig && cachedOrig.byteLength > 0));
         const hasAnnot = Boolean(idx.annotPdfs[`${key}_annotated.pdf`]);
         const hasHw = Boolean(idx.hwNotes[`${key}_note.pdf`]);
         const hasMd = Boolean(idx.mdNotes[`${key}.md`]);
+
         entry.assets = { orig: hasOrig, annot: hasAnnot, hw: hasHw, md: hasMd };
       }
 
-      // Discover standalone handwritten PDFs
       for (const f of hwFiles) {
         if (!f.name.toLowerCase().endsWith('.pdf')) continue;
         const matchedKey = f.name.endsWith('_note.pdf') ? f.name.slice(0, -9) : null;
@@ -1616,7 +1530,6 @@
         }
       }
 
-      // Discover standalone Markdown notes
       for (const f of mdFiles) {
         if (!f.name.toLowerCase().endsWith('.md')) continue;
         const matchedKey = f.name.slice(0, -3);
@@ -1636,7 +1549,6 @@
         }
       }
 
-      // Save merged my_library.bib to Drive root folder using uploadType=media
       const mergedBibText = serializeMyLibraryBib();
       const uploadedBib = await uploadOrUpdateDriveFile({
         existingFileId: idx.myLibraryBibId,
@@ -1680,127 +1592,323 @@
         console.error(err);
         setDriveSyncStatus('error');
       }
-    }, 1000);
+    }, 1100);
   }
 
   // =========================================================================
-  // 7. VECTOR PDF EXPORT & RE-EDITABLE STROKE METADATA (pdf-lib)
+  // 7. MEMORY-SAFE PDF EXPORT: RDP SIMPLIFICATION, SINGLE-STREAM GRID & SVG PATHS
   // =========================================================================
-  async function exportReEditablePdf(basePdfBytes, pagesMeta, strokesByPage) {
+  function round1(num) {
+    return Math.round(num * 10) / 10;
+  }
+
+  function perpendicularDist(pt, lineStart, lineEnd) {
+    const dx = lineEnd.x - lineStart.x;
+    const dy = lineEnd.y - lineStart.y;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(pt.x - lineStart.x, pt.y - lineStart.y);
+    const t = Math.max(0, Math.min(1, ((pt.x - lineStart.x) * dx + (pt.y - lineStart.y) * dy) / lenSq));
+    return Math.hypot(pt.x - (lineStart.x + t * dx), pt.y - (lineStart.y + t * dy));
+  }
+
+  /**
+   * Iterative Ramer-Douglas-Peucker simplification (prevents recursion stack overflow on long strokes)
+   */
+  function simplifyStrokePoints(points, tolerance = 0.35) {
+    if (!Array.isArray(points) || points.length <= 2) {
+      return (points || []).map(p => ({ x: round1(p.x), y: round1(p.y) }));
+    }
+
+    const keep = new Uint8Array(points.length);
+    keep[0] = 1;
+    keep[points.length - 1] = 1;
+
+    const stack = [[0, points.length - 1]];
+    while (stack.length > 0) {
+      const [startIdx, endIdx] = stack.pop();
+      if (endIdx - startIdx <= 1) continue;
+
+      let maxDist = 0;
+      let maxIdx = -1;
+      const pStart = points[startIdx];
+      const pEnd = points[endIdx];
+
+      for (let i = startIdx + 1; i < endIdx; i++) {
+        const d = perpendicularDist(points[i], pStart, pEnd);
+        if (d > maxDist) {
+          maxDist = d;
+          maxIdx = i;
+        }
+      }
+
+      if (maxDist > tolerance && maxIdx !== -1) {
+        keep[maxIdx] = 1;
+        stack.push([startIdx, maxIdx], [maxIdx, endIdx]);
+      }
+    }
+
+    const result = [];
+    for (let i = 0; i < points.length; i++) {
+      if (keep[i]) {
+        result.push({ x: round1(points[i].x), y: round1(points[i].y) });
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Strict whitelist serializer so no TypedArrays, Blobs, or circular refs ever enter PDF Subject JSON
+   */
+  function buildSanitizedInkPayload(pagesMeta, strokesByPage, tolerance = 0.35) {
+    const cleanPages = (pagesMeta || []).map(m => ({
+      width: round1(Number(m.width) || 595),
+      height: round1(Number(m.height) || 842),
+      template: String(m.template || 'a4p-grid')
+    }));
+
+    const cleanStrokesByPage = {};
+    for (const [pageKey, list] of Object.entries(strokesByPage || {})) {
+      if (!Array.isArray(list) || list.length === 0) continue;
+      cleanStrokesByPage[pageKey] = list.map(s => {
+        const entry = {
+          id: String(s.id || ''),
+          tool: String(s.tool || 'pen'),
+          color: String(s.color || '#0f172a'),
+          width: round1(Number(s.width) || 2.0),
+          opacity: s.tool === 'highlighter' ? 0.34 : 1.0
+        };
+        if (s.shape && typeof s.shape === 'object') {
+          entry.shape = {
+            kind: String(s.shape.kind || 'line'),
+            x1: round1(Number(s.shape.x1) || 0),
+            y1: round1(Number(s.shape.y1) || 0),
+            x2: round1(Number(s.shape.x2) || 0),
+            y2: round1(Number(s.shape.y2) || 0)
+          };
+        } else {
+          entry.points = simplifyStrokePoints(s.points, tolerance);
+        }
+        return entry;
+      });
+    }
+
+    return {
+      pages: cleanPages,
+      strokesByPage: cleanStrokesByPage
+    };
+  }
+
+  /**
+   * Ultra-lightweight single-stream PDF grid/dot renderer using pdf-lib low-level operators.
+   * Creates only ONE PDFContentStream per page instead of thousands of PDFDict/PDFOperator objects.
+   */
+  function drawTemplateGridSingleStream(page, template) {
+    if (!template || template.endsWith('blank')) return;
+    const { width, height } = page.getSize();
+    const stepPt = Math.max(10, 14.17); // ~5mm in PDF points, bounded >= 10pt
+
+    const {
+      pushGraphicsState,
+      popGraphicsState,
+      setStrokingColor,
+      setLineWidth,
+      setLineDashPattern,
+      setLineCap,
+      LineCapStyle,
+      moveTo,
+      lineTo,
+      stroke,
+      rgb
+    } = PDFLib;
+
+    const ops = [pushGraphicsState()];
+
+    if (template.endsWith('grid')) {
+      ops.push(
+        setStrokingColor(rgb(0.84, 0.87, 0.92)),
+        setLineWidth(0.45)
+      );
+      let lineCount = 0;
+      for (let x = stepPt; x < width && lineCount < MAX_GRID_LINES; x += stepPt, lineCount++) {
+        const rx = round1(x);
+        ops.push(moveTo(rx, 0), lineTo(rx, round1(height)));
+      }
+      lineCount = 0;
+      for (let y = stepPt; y < height && lineCount < MAX_GRID_LINES; y += stepPt, lineCount++) {
+        const ry = round1(y);
+        ops.push(moveTo(0, ry), lineTo(round1(width), ry));
+      }
+      ops.push(stroke());
+    } else if (template.endsWith('dot')) {
+      // Draw rows of dots as horizontal dashed lines with round caps -> single path!
+      ops.push(
+        setStrokingColor(rgb(0.75, 0.80, 0.87)),
+        setLineWidth(1.1),
+        setLineCap(LineCapStyle.Round),
+        setLineDashPattern([0.1, round1(stepPt - 0.1)], 0)
+      );
+      let rowCount = 0;
+      const startX = round1(stepPt);
+      const endX = round1(width - stepPt * 0.5);
+      for (let y = stepPt; y < height && rowCount < MAX_GRID_LINES; y += stepPt, rowCount++) {
+        const ry = round1(y);
+        ops.push(moveTo(startX, ry), lineTo(endX, ry));
+      }
+      ops.push(stroke());
+    }
+
+    ops.push(popGraphicsState());
+    page.pushOperators(...ops);
+  }
+
+  /**
+   * Build a single SVG path string in top-left coordinate space for pdf-lib's page.drawSvgPath()
+   */
+  function buildSvgPathForStroke(s, sx, sy) {
+    if (s.shape) {
+      const { kind, x1, y1, x2, y2 } = s.shape;
+      const ax1 = round1(x1 * sx);
+      const ay1 = round1(y1 * sy);
+      const ax2 = round1(x2 * sx);
+      const ay2 = round1(y2 * sy);
+
+      if (kind === 'line') {
+        return `M ${ax1} ${ay1} L ${ax2} ${ay2}`;
+      }
+      if (kind === 'rect') {
+        const rx = round1(Math.min(ax1, ax2));
+        const ry = round1(Math.min(ay1, ay2));
+        const rw = round1(Math.abs(ax2 - ax1));
+        const rh = round1(Math.abs(ay2 - ay1));
+        return `M ${rx} ${ry} L ${round1(rx + rw)} ${ry} L ${round1(rx + rw)} ${round1(ry + rh)} L ${rx} ${round1(ry + rh)} Z`;
+      }
+      if (kind === 'circle') {
+        const cx = (ax1 + ax2) / 2;
+        const cy = (ay1 + ay2) / 2;
+        const rx = Math.max(1, Math.abs(ax2 - ax1) / 2);
+        const ry = Math.max(1, Math.abs(ay2 - ay1) / 2);
+        const segs = 28;
+        const parts = [];
+        for (let k = 0; k <= segs; k++) {
+          const theta = (k / segs) * Math.PI * 2;
+          const px = round1(cx + Math.cos(theta) * rx);
+          const py = round1(cy + Math.sin(theta) * ry);
+          parts.push(k === 0 ? `M ${px} ${py}` : `L ${px} ${py}`);
+        }
+        parts.push('Z');
+        return parts.join(' ');
+      }
+    }
+
+    const pts = s.points || [];
+    if (pts.length === 0) return '';
+    if (pts.length === 1) {
+      const px = round1(pts[0].x * sx);
+      const py = round1(pts[0].y * sy);
+      return `M ${px} ${py} L ${round1(px + 0.2)} ${py}`;
+    }
+
+    const cmds = [`M ${round1(pts[0].x * sx)} ${round1(pts[0].y * sy)}`];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const cx = round1(pts[i].x * sx);
+      const cy = round1(pts[i].y * sy);
+      const mx = round1(((pts[i].x + pts[i + 1].x) * 0.5) * sx);
+      const my = round1(((pts[i].y + pts[i + 1].y) * 0.5) * sy);
+      cmds.push(`Q ${cx} ${cy} ${mx} ${my}`);
+    }
+    const last = pts[pts.length - 1];
+    cmds.push(`L ${round1(last.x * sx)} ${round1(last.y * sy)}`);
+    return cmds.join(' ');
+  }
+
+  /**
+   * Memory-safe multi-page PDF exporter with RDP simplification, single-stream grid,
+   * single-path stroke rendering, and periodic main-thread yielding.
+   */
+  async function exportReEditablePdf(basePdfBytes, pagesMeta, strokesByPage, onProgress = null) {
     const pdfDoc = basePdfBytes
       ? await PDFLib.PDFDocument.load(basePdfBytes)
       : await PDFLib.PDFDocument.create();
 
-    const payload = JSON.stringify({ pagesMeta, strokesByPage });
-    pdfDoc.setSubject(STROKE_PAYLOAD_PREFIX + payload);
+    // Build sanitized & simplified payload first
+    let sanitized = buildSanitizedInkPayload(pagesMeta, strokesByPage, 0.35);
+    let payloadStr = JSON.stringify(sanitized);
+
+    // If payload exceeds 1.8MB, re-simplify with slightly coarser tolerance
+    if (payloadStr.length > MAX_EMBEDDED_JSON_BYTES) {
+      sanitized = buildSanitizedInkPayload(pagesMeta, strokesByPage, 0.85);
+      payloadStr = JSON.stringify(sanitized);
+    }
+    if (payloadStr.length > MAX_EMBEDDED_JSON_BYTES * 2) {
+      showToast('手書きデータ量が非常に大きいため、一部座標を自動圧縮して保存します', 'warn');
+    }
+
+    pdfDoc.setSubject(STROKE_PAYLOAD_PREFIX + payloadStr);
     pdfDoc.setProducer('ReferenceStudio Vector PDF Engine');
 
     let pages = pdfDoc.getPages();
 
-    if (!basePdfBytes && pagesMeta && pagesMeta.length > 0) {
-      while (pages.length < pagesMeta.length) {
-        const meta = pagesMeta[pages.length];
+    // Build fresh template pages if creating a new handwritten note PDF
+    if (!basePdfBytes && sanitized.pages.length > 0) {
+      const totalNew = sanitized.pages.length;
+      while (pages.length < totalNew) {
+        const idx = pages.length;
+        if (onProgress) onProgress(`ページ下地生成中... ${idx + 1}/${totalNew}`);
+        const meta = sanitized.pages[idx];
         const page = pdfDoc.addPage([meta.width, meta.height]);
-        drawTemplateGridOnPdfLibPage(page, meta.template);
+        drawTemplateGridSingleStream(page, meta.template);
+        pages = pdfDoc.getPages();
+        await yieldToMainThread();
       }
-      pages = pdfDoc.getPages();
     }
 
-    for (let i = 0; i < pages.length; i++) {
+    // Draw simplified vector strokes onto each page (1 drawSvgPath per stroke)
+    const totalPages = pages.length;
+    for (let i = 0; i < totalPages; i++) {
       const pageNum = i + 1;
-      const strokes = strokesByPage[pageNum] || [];
-      if (!strokes.length) continue;
+      if (onProgress) onProgress(`PDF生成中... ${pageNum}/${totalPages}ページ`);
 
-      const page = pages[i];
-      const { width: pdfW, height: pdfH } = page.getSize();
-      const refW = (pagesMeta[i] && pagesMeta[i].width) || pdfW;
-      const refH = (pagesMeta[i] && pagesMeta[i].height) || pdfH;
-      const sx = pdfW / refW;
-      const sy = pdfH / refH;
+      const strokes = sanitized.strokesByPage[pageNum] || [];
+      if (strokes.length > 0) {
+        const page = pages[i];
+        const { width: pdfW, height: pdfH } = page.getSize();
+        const refW = (sanitized.pages[i] && sanitized.pages[i].width) || pdfW;
+        const refH = (sanitized.pages[i] && sanitized.pages[i].height) || pdfH;
+        const sx = pdfW / refW;
+        const sy = pdfH / refH;
 
-      for (const s of strokes) {
-        const rgb = hexToPdfLibRgb(s.color);
-        const opacity = s.tool === 'highlighter' ? 0.34 : 1.0;
-        const thickness = Math.max(0.5, s.width * sx);
+        for (const s of strokes) {
+          const svgPath = buildSvgPathForStroke(s, sx, sy);
+          if (!svgPath) continue;
+          const rgb = hexToPdfLibRgb(s.color);
+          const opacity = s.tool === 'highlighter' ? 0.34 : 1.0;
+          const borderWidth = Math.max(0.5, s.width * sx);
 
-        if (s.shape) {
-          const { kind, x1, y1, x2, y2 } = s.shape;
-          if (kind === 'line') {
-            page.drawLine({
-              start: { x: x1 * sx, y: pdfH - y1 * sy },
-              end: { x: x2 * sx, y: pdfH - y2 * sy },
-              thickness,
-              color: rgb,
-              opacity
-            });
-          } else if (kind === 'rect') {
-            const rx = Math.min(x1, x2) * sx;
-            const rw = Math.abs(x2 - x1) * sx;
-            const rh = Math.abs(y2 - y1) * sy;
-            const ry = pdfH - Math.max(y1, y2) * sy;
-            page.drawRectangle({
-              x: rx, y: ry, width: rw, height: rh,
-              borderColor: rgb,
-              borderWidth: thickness,
-              borderOpacity: opacity
-            });
-          } else if (kind === 'circle') {
-            const cx = ((x1 + x2) / 2) * sx;
-            const cy = pdfH - ((y1 + y2) / 2) * sy;
-            const rx = Math.max(1, (Math.abs(x2 - x1) / 2) * sx);
-            const ry = Math.max(1, (Math.abs(y2 - y1) / 2) * sy);
-            page.drawEllipse({
-              x: cx, y: cy, xScale: rx, yScale: ry,
-              borderColor: rgb,
-              borderWidth: thickness,
-              borderOpacity: opacity
-            });
-          }
-        } else if (s.points && s.points.length >= 2) {
-          for (let p = 0; p < s.points.length - 1; p++) {
-            const p1 = s.points[p];
-            const p2 = s.points[p + 1];
-            page.drawLine({
-              start: { x: p1.x * sx, y: pdfH - p1.y * sy },
-              end: { x: p2.x * sx, y: pdfH - p2.y * sy },
-              thickness,
-              color: rgb,
-              opacity
-            });
-          }
+          page.drawSvgPath(svgPath, {
+            x: 0,
+            y: pdfH,
+            borderColor: rgb,
+            borderWidth,
+            borderOpacity: opacity,
+            borderLineCap: PDFLib.LineCapStyle.Round
+          });
         }
       }
+      await yieldToMainThread();
     }
 
+    if (onProgress) onProgress('PDFバイナリを書き出し中...');
+    await yieldToMainThread();
     return await pdfDoc.save();
-  }
-
-  function drawTemplateGridOnPdfLibPage(page, template) {
-    const { width, height } = page.getSize();
-    if (!template || template.endsWith('blank')) return;
-    const step = 14.17; // ~5mm in PDF points
-    const gridColor = PDFLib.rgb(0.84, 0.87, 0.92);
-
-    if (template.endsWith('grid')) {
-      for (let x = step; x < width; x += step) {
-        page.drawLine({ start: { x, y: 0 }, end: { x, y: height }, thickness: 0.4, color: gridColor });
-      }
-      for (let y = step; y < height; y += step) {
-        page.drawLine({ start: { x: 0, y }, end: { x: width, y }, thickness: 0.4, color: gridColor });
-      }
-    } else if (template.endsWith('dot')) {
-      for (let x = step; x < width; x += step) {
-        for (let y = step; y < height; y += step) {
-          page.drawCircle({ x, y, size: 0.7, color: gridColor });
-        }
-      }
-    }
   }
 
   function hexToPdfLibRgb(hex) {
     const clean = (hex || '#0f172a').replace('#', '');
     const num = parseInt(clean, 16) || 0;
-    return PDFLib.rgb(((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255);
+    const r = ((num >> 16) & 255) / 255;
+    const g = ((num >> 8) & 255) / 255;
+    const b = (num & 255) / 255;
+    return PDFLib.rgb(r, g, b);
   }
 
   async function extractEmbeddedInkPayload(pdfBytes) {
@@ -1808,17 +1916,28 @@
       const pdfDoc = await PDFLib.PDFDocument.load(pdfBytes, { ignoreEncryption: true });
       const subj = pdfDoc.getSubject() || '';
       if (subj.startsWith(STROKE_PAYLOAD_PREFIX)) {
-        return JSON.parse(subj.slice(STROKE_PAYLOAD_PREFIX.length));
+        const parsed = JSON.parse(subj.slice(STROKE_PAYLOAD_PREFIX.length));
+        return {
+          pagesMeta: parsed.pages || parsed.pagesMeta || [],
+          strokesByPage: parsed.strokesByPage || {}
+        };
+      }
+      if (subj.startsWith(LEGACY_PAYLOAD_PREFIX)) {
+        const parsed = JSON.parse(subj.slice(LEGACY_PAYLOAD_PREFIX.length));
+        return {
+          pagesMeta: parsed.pagesMeta || parsed.pages || [],
+          strokesByPage: parsed.strokesByPage || {}
+        };
       }
     } catch (_) {}
     return null;
   }
 
   // =========================================================================
-  // 8. ONE-EURO SMOOTH PEN & HOLD-TO-SNAP ENGINE
+  // 8. GOODNOTES-STYLE SMOOTH PEN, LASSO & HOLD-TO-SNAP ENGINE
   // =========================================================================
   class OneEuroFilter {
-    constructor(minCutoff = 1.5, beta = 0.02, dCutoff = 1.0) {
+    constructor(minCutoff = 1.4, beta = 0.015, dCutoff = 1.0) {
       this.minCutoff = minCutoff;
       this.beta = beta;
       this.dCutoff = dCutoff;
@@ -1869,7 +1988,6 @@
     const diag = Math.hypot(maxX - minX, maxY - minY);
     if (diag < 16) return null;
 
-    // 1. Straight line + horizontal/vertical & parallel alignment guide
     if (chord > diag * 0.74 && totalLen < chord * 1.18) {
       let x1 = first.x, y1 = first.y, x2 = last.x, y2 = last.y;
       let angle = Math.atan2(y2 - y1, x2 - x1);
@@ -1891,7 +2009,8 @@
         for (const s of existingStrokes) {
           if (s.shape && s.shape.kind === 'line') {
             const refAngle = Math.atan2(s.shape.y2 - s.shape.y1, s.shape.x2 - s.shape.x1);
-            if (Math.abs(Math.sin(angle - refAngle)) < 0.08) {
+            const diff = Math.abs(Math.sin(angle - refAngle));
+            if (diff < 0.08) {
               const dir = Math.cos(angle - refAngle) >= 0 ? refAngle : refAngle + Math.PI;
               x2 = x1 + Math.cos(dir) * len;
               y2 = y1 + Math.sin(dir) * len;
@@ -1901,10 +2020,10 @@
           }
         }
       }
+
       return { shape: { kind: 'line', x1, y1, x2, y2 }, guideLine };
     }
 
-    // 2. Closed loop -> Circle or Rectangle
     if (chord < diag * 0.34) {
       const cx = (minX + maxX) / 2;
       const cy = (minY + maxY) / 2;
@@ -1923,7 +2042,7 @@
     return null;
   }
 
-  function renderStrokeOnCanvas(ctx, s, scaleX, scaleY) {
+  function renderStrokeOnCanvas(ctx, s, scaleX, scaleY, isSelected = false) {
     ctx.save();
     ctx.strokeStyle = s.color;
     ctx.fillStyle = s.color;
@@ -1931,7 +2050,13 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.globalAlpha = s.tool === 'highlighter' ? 0.34 : 1.0;
-    if (s.tool === 'highlighter') ctx.globalCompositeOperation = 'multiply';
+    if (s.tool === 'highlighter') {
+      ctx.globalCompositeOperation = 'multiply';
+    }
+    if (isSelected) {
+      ctx.shadowColor = '#3b82f6';
+      ctx.shadowBlur = 6;
+    }
 
     if (s.shape) {
       const { kind, x1, y1, x2, y2 } = s.shape;
@@ -1968,7 +2093,6 @@
       return;
     }
 
-    // Catmull-Rom / Quadratic Bezier smooth curve
     ctx.beginPath();
     ctx.moveTo(pts[0].x * scaleX, pts[0].y * scaleY);
     for (let i = 1; i < pts.length - 1; i++) {
@@ -1994,7 +2118,9 @@
     const r = radius + (stroke.width || 2) * 0.5;
     if (stroke.shape) {
       const { kind, x1, y1, x2, y2 } = stroke.shape;
-      if (kind === 'line') return pointDistToSegment(pt, { x: x1, y: y1 }, { x: x2, y: y2 }) <= r;
+      if (kind === 'line') {
+        return pointDistToSegment(pt, { x: x1, y: y1 }, { x: x2, y: y2 }) <= r;
+      }
       const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
       const minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
       return [
@@ -2012,6 +2138,56 @@
     return false;
   }
 
+  function isPointInPolygon(pt, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = ((yi > pt.y) !== (yj > pt.y)) &&
+        (pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-9) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function getStrokeBounds(s) {
+    if (s.shape) {
+      return {
+        minX: Math.min(s.shape.x1, s.shape.x2),
+        minY: Math.min(s.shape.y1, s.shape.y2),
+        maxX: Math.max(s.shape.x1, s.shape.x2),
+        maxY: Math.max(s.shape.y1, s.shape.y2)
+      };
+    }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of (s.points || [])) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return minX === Infinity ? null : { minX, minY, maxX, maxY };
+  }
+
+  function translateStroke(s, dx, dy) {
+    if (s.shape) {
+      return {
+        ...s,
+        shape: {
+          ...s.shape,
+          x1: s.shape.x1 + dx,
+          y1: s.shape.y1 + dy,
+          x2: s.shape.x2 + dx,
+          y2: s.shape.y2 + dy
+        }
+      };
+    }
+    return {
+      ...s,
+      points: (s.points || []).map(p => ({ x: p.x + dx, y: p.y + dy }))
+    };
+  }
+
   // =========================================================================
   // 9. PDF VIEWER & INTERACTIVE INK LAYER RENDERING
   // =========================================================================
@@ -2023,6 +2199,14 @@
     let filterY = null;
     let holdTimer = null;
     let snapGuide = null;
+
+    // Lasso selection state
+    let lassoPoly = null;
+    let selectedStrokeIds = new Set();
+    let lassoBounds = null;
+    let isDraggingLassoSelection = false;
+    let dragLastPt = null;
+    let dragStartSnapshot = null;
 
     function toRefCoords(clientX, clientY) {
       const rect = liveCanvas.getBoundingClientRect();
@@ -2037,8 +2221,9 @@
       ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
       const sx = inkCanvas.width / refW;
       const sy = inkCanvas.height / refH;
-      for (const s of (docTarget.strokesByPage[pageNum] || [])) {
-        renderStrokeOnCanvas(ctx, s, sx, sy);
+      const strokes = docTarget.strokesByPage[pageNum] || [];
+      for (const s of strokes) {
+        renderStrokeOnCanvas(ctx, s, sx, sy, selectedStrokeIds.has(s.id));
       }
     }
 
@@ -2058,6 +2243,38 @@
         liveCtx.stroke();
         liveCtx.restore();
       }
+
+      if (lassoPoly && lassoPoly.length > 1) {
+        liveCtx.save();
+        liveCtx.strokeStyle = '#2563eb';
+        liveCtx.fillStyle = 'rgba(37, 99, 235, 0.08)';
+        liveCtx.lineWidth = 1.5;
+        liveCtx.setLineDash([5, 4]);
+        liveCtx.beginPath();
+        liveCtx.moveTo(lassoPoly[0].x * sx, lassoPoly[0].y * sy);
+        for (let i = 1; i < lassoPoly.length; i++) {
+          liveCtx.lineTo(lassoPoly[i].x * sx, lassoPoly[i].y * sy);
+        }
+        liveCtx.stroke();
+        liveCtx.fill();
+        liveCtx.restore();
+      }
+
+      if (lassoBounds && selectedStrokeIds.size > 0) {
+        liveCtx.save();
+        liveCtx.strokeStyle = '#2563eb';
+        liveCtx.fillStyle = 'rgba(37, 99, 235, 0.05)';
+        liveCtx.lineWidth = 1.5;
+        liveCtx.setLineDash([4, 3]);
+        const bx = (lassoBounds.minX - 6) * sx;
+        const by = (lassoBounds.minY - 6) * sy;
+        const bw = (lassoBounds.maxX - lassoBounds.minX + 12) * sx;
+        const bh = (lassoBounds.maxY - lassoBounds.minY + 12) * sy;
+        liveCtx.fillRect(bx, by, bw, bh);
+        liveCtx.strokeRect(bx, by, bw, bh);
+        liveCtx.restore();
+      }
+
       if (currentStroke) {
         renderStrokeOnCanvas(liveCtx, currentStroke, sx, sy);
       }
@@ -2067,7 +2284,9 @@
       if (state.workspace.tool === 'view') return;
       if (e.touches.length === 1) {
         const isStylus = e.touches[0].touchType === 'stylus';
-        if (isStylus || !state.workspace.pencilOnly) e.preventDefault();
+        if (isStylus || !state.workspace.pencilOnly) {
+          e.preventDefault();
+        }
       }
     }, { passive: false });
 
@@ -2081,11 +2300,37 @@
       snapGuide = null;
 
       const rawPt = toRefCoords(e.clientX, e.clientY);
+
       if (state.workspace.tool === 'eraser') {
+        selectedStrokeIds.clear();
+        lassoBounds = null;
         eraseAt(rawPt);
         return;
       }
 
+      if (state.workspace.tool === 'lasso') {
+        if (
+          lassoBounds &&
+          selectedStrokeIds.size > 0 &&
+          rawPt.x >= lassoBounds.minX - 8 && rawPt.x <= lassoBounds.maxX + 8 &&
+          rawPt.y >= lassoBounds.minY - 8 && rawPt.y <= lassoBounds.maxY + 8
+        ) {
+          isDraggingLassoSelection = true;
+          dragLastPt = rawPt;
+          dragStartSnapshot = JSON.parse(JSON.stringify(docTarget.strokesByPage[pageNum] || []));
+        } else {
+          isDraggingLassoSelection = false;
+          selectedStrokeIds.clear();
+          lassoBounds = null;
+          lassoPoly = [rawPt];
+          redrawInk();
+          redrawLive();
+        }
+        return;
+      }
+
+      selectedStrokeIds.clear();
+      lassoBounds = null;
       filterX = new OneEuroFilter(1.5, 0.02);
       filterY = new OneEuroFilter(1.5, 0.02);
       const pt = {
@@ -2128,6 +2373,31 @@
         eraseAt(rawPt);
         return;
       }
+
+      if (state.workspace.tool === 'lasso') {
+        if (isDraggingLassoSelection && dragLastPt) {
+          const dx = rawPt.x - dragLastPt.x;
+          const dy = rawPt.y - dragLastPt.y;
+          dragLastPt = rawPt;
+          const list = docTarget.strokesByPage[pageNum] || [];
+          docTarget.strokesByPage[pageNum] = list.map(s =>
+            selectedStrokeIds.has(s.id) ? translateStroke(s, dx, dy) : s
+          );
+          if (lassoBounds) {
+            lassoBounds.minX += dx;
+            lassoBounds.maxX += dx;
+            lassoBounds.minY += dy;
+            lassoBounds.maxY += dy;
+          }
+          redrawInk();
+          redrawLive();
+        } else if (lassoPoly) {
+          lassoPoly.push(rawPt);
+          redrawLive();
+        }
+        return;
+      }
+
       if (!currentStroke) return;
 
       if (currentStroke.shape) {
@@ -2155,6 +2425,37 @@
       clearTimeout(holdTimer);
       activePointerId = null;
       snapGuide = null;
+
+      if (state.workspace.tool === 'lasso') {
+        if (isDraggingLassoSelection && dragStartSnapshot) {
+          const after = JSON.parse(JSON.stringify(docTarget.strokesByPage[pageNum] || []));
+          docTarget.undoStack.push({ pageNum, before: dragStartSnapshot, after });
+          docTarget.redoStack = [];
+          updateUndoRedoButtons();
+        } else if (lassoPoly && lassoPoly.length > 2) {
+          const list = docTarget.strokesByPage[pageNum] || [];
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (const s of list) {
+            const b = getStrokeBounds(s);
+            if (!b) continue;
+            const center = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+            if (isPointInPolygon(center, lassoPoly)) {
+              selectedStrokeIds.add(s.id);
+              if (b.minX < minX) minX = b.minX;
+              if (b.minY < minY) minY = b.minY;
+              if (b.maxX > maxX) maxX = b.maxX;
+              if (b.maxY > maxY) maxY = b.maxY;
+            }
+          }
+          lassoBounds = selectedStrokeIds.size > 0 ? { minX, minY, maxX, maxY } : null;
+        }
+        isDraggingLassoSelection = false;
+        dragStartSnapshot = null;
+        lassoPoly = null;
+        redrawInk();
+        redrawLive();
+        return;
+      }
 
       if (currentStroke) {
         if (!docTarget.strokesByPage[pageNum]) docTarget.strokesByPage[pageNum] = [];
@@ -2192,7 +2493,7 @@
     const container = document.getElementById('left-pdf-pages');
     const emptyBox = document.getElementById('left-pdf-empty');
     const leftDoc = state.workspace.leftDoc;
-    container.innerHTML = '';
+    releaseCanvasesInContainer(container);
 
     if (!leftDoc.pdfDoc) {
       emptyBox.classList.remove('hidden');
@@ -2202,52 +2503,55 @@
 
     emptyBox.classList.add('hidden');
     const numPages = leftDoc.pdfDoc.numPages;
-    leftDoc.currentPage = Math.min(Math.max(1, leftDoc.currentPage), numPages);
-    document.getElementById('left-page-label').textContent = `${leftDoc.currentPage}/${numPages}`;
+    document.getElementById('left-page-label').textContent = `${numPages}ページ`;
     document.getElementById('left-zoom-label').textContent = `${Math.round(leftDoc.zoom * 100)}%`;
 
     const vpWidth = Math.max(280, document.getElementById('left-pdf-viewport').clientWidth - 40);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const requestedDpr = Math.min(window.devicePixelRatio || 1, 2);
 
     for (let pageNum = 1; pageNum <= numPages; pageNum++) {
       const page = await leftDoc.pdfDoc.getPage(pageNum);
       const rawVp = page.getViewport({ scale: 1 });
       const cssW = Math.round(vpWidth * leftDoc.zoom);
       const cssH = Math.round(cssW * (rawVp.height / rawVp.width));
-      const renderVp = page.getViewport({ scale: (cssW / rawVp.width) * dpr });
+      const capped = computeCappedCanvasSize(cssW, cssH, requestedDpr);
+      const renderVp = page.getViewport({ scale: (cssW / rawVp.width) * capped.effectiveDpr });
 
       const wrap = document.createElement('div');
       wrap.className = 'pdf-page-wrap';
-      wrap.dataset.pageNum = String(pageNum);
       wrap.style.width = cssW + 'px';
       wrap.style.height = cssH + 'px';
 
       const baseCanvas = document.createElement('canvas');
       baseCanvas.className = 'pdf-base-canvas';
-      baseCanvas.width = Math.floor(renderVp.width);
-      baseCanvas.height = Math.floor(renderVp.height);
+      baseCanvas.width = capped.width;
+      baseCanvas.height = capped.height;
 
       const inkCanvas = document.createElement('canvas');
       inkCanvas.className = 'pdf-ink-canvas';
-      inkCanvas.width = baseCanvas.width;
-      inkCanvas.height = baseCanvas.height;
+      inkCanvas.width = capped.width;
+      inkCanvas.height = capped.height;
 
       const liveCanvas = document.createElement('canvas');
       liveCanvas.className = 'pdf-live-canvas';
-      liveCanvas.width = baseCanvas.width;
-      liveCanvas.height = baseCanvas.height;
+      liveCanvas.width = capped.width;
+      liveCanvas.height = capped.height;
 
       wrap.appendChild(baseCanvas);
       wrap.appendChild(inkCanvas);
       wrap.appendChild(liveCanvas);
       container.appendChild(wrap);
 
-      await page.render({ canvasContext: baseCanvas.getContext('2d'), viewport: renderVp }).promise;
+      await page.render({
+        canvasContext: baseCanvas.getContext('2d'),
+        viewport: renderVp
+      }).promise;
 
       const inkCtx = inkCanvas.getContext('2d');
       const sx = inkCanvas.width / rawVp.width;
       const sy = inkCanvas.height / rawVp.height;
-      for (const s of (leftDoc.strokesByPage[pageNum] || [])) {
+      const strokes = leftDoc.strokesByPage[pageNum] || [];
+      for (const s of strokes) {
         renderStrokeOnCanvas(inkCtx, s, sx, sy);
       }
 
@@ -2262,27 +2566,14 @@
     }
   }
 
-  function scrollToLeftPage(targetPage) {
-    const leftDoc = state.workspace.leftDoc;
-    if (!leftDoc.pdfDoc) return;
-    const numPages = leftDoc.pdfDoc.numPages;
-    const clamped = Math.min(Math.max(1, targetPage), numPages);
-    leftDoc.currentPage = clamped;
-    document.getElementById('left-page-label').textContent = `${clamped}/${numPages}`;
-    const pageEl = document.querySelector(`#left-pdf-pages .pdf-page-wrap[data-page-num="${clamped}"]`);
-    if (pageEl) {
-      pageEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }
-
   async function renderRightHandwrittenPdf() {
     const container = document.getElementById('right-hw-pages');
     const rightDoc = state.workspace.rightDoc;
-    container.innerHTML = '';
+    releaseCanvasesInContainer(container);
 
     document.getElementById('right-zoom-label').textContent = `${Math.round(rightDoc.zoom * 100)}%`;
     const vpWidth = Math.max(280, document.getElementById('right-hw-body').clientWidth - 40);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const requestedDpr = Math.min(window.devicePixelRatio || 1, 2);
 
     if (rightDoc.pdfDoc) {
       const numPages = rightDoc.pdfDoc.numPages;
@@ -2291,7 +2582,8 @@
         const rawVp = page.getViewport({ scale: 1 });
         const cssW = Math.round(vpWidth * rightDoc.zoom);
         const cssH = Math.round(cssW * (rawVp.height / rawVp.width));
-        const renderVp = page.getViewport({ scale: (cssW / rawVp.width) * dpr });
+        const capped = computeCappedCanvasSize(cssW, cssH, requestedDpr);
+        const renderVp = page.getViewport({ scale: (cssW / rawVp.width) * capped.effectiveDpr });
 
         const wrap = document.createElement('div');
         wrap.className = 'pdf-page-wrap';
@@ -2300,18 +2592,18 @@
 
         const baseCanvas = document.createElement('canvas');
         baseCanvas.className = 'pdf-base-canvas';
-        baseCanvas.width = Math.floor(renderVp.width);
-        baseCanvas.height = Math.floor(renderVp.height);
+        baseCanvas.width = capped.width;
+        baseCanvas.height = capped.height;
 
         const inkCanvas = document.createElement('canvas');
         inkCanvas.className = 'pdf-ink-canvas';
-        inkCanvas.width = baseCanvas.width;
-        inkCanvas.height = baseCanvas.height;
+        inkCanvas.width = capped.width;
+        inkCanvas.height = capped.height;
 
         const liveCanvas = document.createElement('canvas');
         liveCanvas.className = 'pdf-live-canvas';
-        liveCanvas.width = baseCanvas.width;
-        liveCanvas.height = baseCanvas.height;
+        liveCanvas.width = capped.width;
+        liveCanvas.height = capped.height;
 
         wrap.appendChild(baseCanvas);
         wrap.appendChild(inkCanvas);
@@ -2348,6 +2640,7 @@
       const meta = rightDoc.pagesMeta[i];
       const cssW = Math.round(vpWidth * rightDoc.zoom);
       const cssH = Math.round(cssW * (meta.height / meta.width));
+      const capped = computeCappedCanvasSize(cssW, cssH, requestedDpr);
 
       const wrap = document.createElement('div');
       wrap.className = 'pdf-page-wrap';
@@ -2356,19 +2649,19 @@
 
       const baseCanvas = document.createElement('canvas');
       baseCanvas.className = 'pdf-base-canvas';
-      baseCanvas.width = Math.floor(cssW * dpr);
-      baseCanvas.height = Math.floor(cssH * dpr);
+      baseCanvas.width = capped.width;
+      baseCanvas.height = capped.height;
       drawTemplateOnCanvas(baseCanvas.getContext('2d'), baseCanvas.width, baseCanvas.height, meta);
 
       const inkCanvas = document.createElement('canvas');
       inkCanvas.className = 'pdf-ink-canvas';
-      inkCanvas.width = baseCanvas.width;
-      inkCanvas.height = baseCanvas.height;
+      inkCanvas.width = capped.width;
+      inkCanvas.height = capped.height;
 
       const liveCanvas = document.createElement('canvas');
       liveCanvas.className = 'pdf-live-canvas';
-      liveCanvas.width = baseCanvas.width;
-      liveCanvas.height = baseCanvas.height;
+      liveCanvas.width = capped.width;
+      liveCanvas.height = capped.height;
 
       wrap.appendChild(baseCanvas);
       wrap.appendChild(inkCanvas);
@@ -2406,7 +2699,7 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, w, h);
     if (!meta.template || meta.template.endsWith('blank')) return;
-    const step = (14.17 / meta.width) * w;
+    const step = Math.max(8, (14.17 / meta.width) * w);
     ctx.fillStyle = '#cbd5e1';
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1;
@@ -2428,16 +2721,17 @@
   }
 
   async function loadPdfBytesIntoPdfJs(uint8Array) {
-    return await pdfjsLib.getDocument({
+    const task = pdfjsLib.getDocument({
       data: uint8Array.slice(),
       cMapUrl: CMAP_URL,
       cMapPacked: true,
       standardFontDataUrl: STD_FONT_URL
-    }).promise;
+    });
+    return await task.promise;
   }
 
   // =========================================================================
-  // 10. MARKDOWN EDITOR, [[citekey]] AUTOCOMPLETE & BACKLINKS
+  // 10. MARKDOWN EDITOR, [[citekey]] WIKI-LINKS & BACKLINKS
   // =========================================================================
   function parseWikiLinksFromMarkdown(text) {
     const keys = new Set();
@@ -2460,7 +2754,6 @@
     html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     html = html.replace(/^- (.+)$/gm, '<ul><li>$1</li></ul>').replace(/<\/ul>\n<ul>/g, '\n');
-
     html = html.replace(/\[\[([^\]]+)\]\]/g, (_, rawKey) => {
       const k = rawKey.trim();
       const entry = state.entries[k];
@@ -2469,7 +2762,6 @@
       }
       return `<span class="wiki-link missing" title="未登録の引用キー">⚠️ ${escapeHtml(k)}</span>`;
     });
-
     html = html.split(/\n{2,}/).map(block => {
       if (/^<(h1|h2|h3|ul|ol|pre|blockquote)/.test(block.trim())) return block;
       return `<p>${block.replace(/\n/g, '<br>')}</p>`;
@@ -2507,7 +2799,7 @@
     listEl.innerHTML = '';
 
     if (!links.length) {
-      listEl.innerHTML = '<span class="text-[11px] text-slate-400">被リンクはまだありません</span>';
+      listEl.innerHTML = '<span class="text-[11px] text-slate-400">この項目を参照している他のノートはまだありません</span>';
       return;
     }
 
@@ -2516,15 +2808,18 @@
       btn.className = 'px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-medium text-slate-700 truncate max-w-xs';
       btn.textContent = item.label;
       btn.addEventListener('click', () => {
-        if (item.type === 'paper') openPaperInWorkspace(item.key, 'orig', 'md');
-        else openStandaloneNoteInWorkspace('md', item.id);
+        if (item.type === 'paper') {
+          openPaperInWorkspace(item.key, 'orig', 'md');
+        } else if (item.type === 'standalone_md') {
+          openStandaloneNoteInWorkspace('md', item.id);
+        }
       });
       listEl.appendChild(btn);
     }
   }
 
   // =========================================================================
-  // 11. LAUNCHING PAPERS & STANDALONE NOTES IN WORKSPACE
+  // 11. OPENING ASSETS & LAUNCHING WORKSPACE
   // =========================================================================
   async function fetchOrLoadAssetBytes(cacheKey, driveFileObj) {
     const cached = await getCachedFileLocal(cacheKey);
@@ -2532,7 +2827,7 @@
       return new Uint8Array(cached);
     }
     if (driveFileObj && isDriveConnected()) {
-      showToast(`Google Drive から ${driveFileObj.name} を読込中...`);
+      showToast(`Google Drive から ${driveFileObj.name} を取得中...`);
       const bytes = await downloadDriveFileBytes(driveFileObj.id);
       await cacheFileLocal(cacheKey, bytes);
       return bytes;
@@ -2544,7 +2839,7 @@
     const cached = await getCachedFileLocal(cacheKey);
     if (typeof cached === 'string') return cached;
     if (driveFileObj && isDriveConnected()) {
-      showToast(`Google Drive から ${driveFileObj.name} を読込中...`);
+      showToast(`Google Drive から ${driveFileObj.name} を取得中...`);
       const text = await downloadDriveFileText(driveFileObj.id);
       await cacheFileLocal(cacheKey, text);
       return text;
@@ -2569,7 +2864,7 @@
 
     state.workspace.rightTab = rightTab;
     updateRightTabUI();
-    await loadRightPaperLinkedNote(citationKey);
+    await loadRightPaperLinkedNote(citationKey, rightTab);
   }
 
   async function loadLeftPaperLayer(citationKey, layer) {
@@ -2580,27 +2875,24 @@
     leftDoc.redoStack = [];
     leftDoc.pdfBytes = null;
     leftDoc.pdfDoc = null;
-    leftDoc.currentPage = 1;
 
     if (!entry) {
       await renderLeftPaperPdf();
       return;
     }
 
-    const matchedOrig = matchOriginalPdfFile(entry, state.drive.fileIndex.origPdfs);
-    const origDriveObj = matchedOrig || (entry.origPdfName ? state.drive.fileIndex.origPdfs[entry.origPdfName] : null);
-
     if (layer === 'annot') {
       const annotFileName = `${citationKey}_annotated.pdf`;
       const driveObj = state.drive.fileIndex.annotPdfs[annotFileName];
-      const annotBytes = await fetchOrLoadAssetBytes(`annot:${citationKey}`, driveObj);
-      if (annotBytes) {
-        const embedded = await extractEmbeddedInkPayload(annotBytes);
+      let bytes = await fetchOrLoadAssetBytes(`annot:${citationKey}`, driveObj);
+      if (bytes) {
+        const embedded = await extractEmbeddedInkPayload(bytes);
         if (embedded && embedded.strokesByPage) {
           leftDoc.strokesByPage = embedded.strokesByPage;
         }
+        const origDriveObj = findOriginalPdfInDriveIndex(entry, state.drive.fileIndex.origPdfs);
         const origBytes = await fetchOrLoadAssetBytes(`orig:${citationKey}`, origDriveObj);
-        leftDoc.pdfBytes = origBytes || annotBytes;
+        leftDoc.pdfBytes = origBytes || bytes;
         leftDoc.pdfDoc = await loadPdfBytesIntoPdfJs(leftDoc.pdfBytes);
         await renderLeftPaperPdf();
         return;
@@ -2608,6 +2900,7 @@
       showToast('書き込み版が未作成のため原本PDFをベースに開きます');
     }
 
+    const origDriveObj = findOriginalPdfInDriveIndex(entry, state.drive.fileIndex.origPdfs);
     const origBytes = await fetchOrLoadAssetBytes(`orig:${citationKey}`, origDriveObj);
     if (origBytes) {
       leftDoc.pdfBytes = origBytes;
@@ -2616,7 +2909,7 @@
     await renderLeftPaperPdf();
   }
 
-  async function loadRightPaperLinkedNote(citationKey) {
+  async function loadRightPaperLinkedNote(citationKey, tab) {
     const entry = state.entries[citationKey];
     const rightDoc = state.workspace.rightDoc;
     rightDoc.noteId = citationKey;
@@ -2646,16 +2939,12 @@
     await renderRightHandwrittenPdf();
 
     const mdDriveObj = state.drive.fileIndex.mdNotes[`${citationKey}.md`];
-    const defaultMd = buildMarkdownTemplate(entry, citationKey);
+    const defaultMd = `# ${entry ? entry.title : citationKey}\n\n- **引用キー**: [[${citationKey}]]\n- **著者**: ${entry ? entry.author : ''}\n- **発行年**: ${entry ? entry.year : ''}\n\n## 要点・メモ\n\n`;
     const mdText = await fetchOrLoadMarkdownText(`md:${citationKey}`, mdDriveObj, defaultMd);
-    document.getElementById('md-textarea').value = mdText;
+    const textarea = document.getElementById('md-textarea');
+    textarea.value = mdText;
     updateMarkdownPreview();
     await refreshBacklinksUI(citationKey);
-  }
-
-  function buildMarkdownTemplate(entry, citationKey) {
-    if (!entry) return `# ${citationKey}\n\n## 概要\n\n## 手法・ポイント\n\n## 疑問・次のアクション\n`;
-    return `# ${entry.title}\n\n- **引用キー**: [[${citationKey}]]\n- **著者**: ${entry.author}\n- **発行年**: ${entry.year}\n- **掲載誌/会議**: ${entry.venue}\n\n## 1. 研究の背景・目的\n\n\n## 2. 提案手法・新規性\n\n\n## 3. 実験結果・考察\n\n\n## 4. 自分の研究への示唆\n\n`;
   }
 
   async function openStandaloneNoteInWorkspace(type, id) {
@@ -2714,9 +3003,12 @@
   }
 
   // =========================================================================
-  // 12. SAVING ANNOTATED PDF, HANDWRITTEN NOTE PDF & MARKDOWN TO DRIVE
+  // 12. SAVING ANNOTATED PDF, HANDWRITTEN NOTE PDF & MARKDOWN TO IDB + DRIVE
   // =========================================================================
+  let isSavingPdfNow = false;
+
   async function saveAnnotatedPaperPdf() {
+    if (isSavingPdfNow) return;
     const key = state.selectedKey;
     const leftDoc = state.workspace.leftDoc;
     if (!key || !leftDoc.pdfBytes) {
@@ -2724,6 +3016,8 @@
       return;
     }
 
+    isSavingPdfNow = true;
+    setProgressToast('書き込み版PDFを生成準備中...');
     try {
       const numPages = leftDoc.pdfDoc.numPages;
       const pagesMeta = [];
@@ -2733,7 +3027,14 @@
         pagesMeta.push({ width: vp.width, height: vp.height, template: 'pdf' });
       }
 
-      const savedBytes = await exportReEditablePdf(leftDoc.pdfBytes, pagesMeta, leftDoc.strokesByPage);
+      const savedBytes = await exportReEditablePdf(
+        leftDoc.pdfBytes,
+        pagesMeta,
+        leftDoc.strokesByPage,
+        (msg) => setProgressToast(msg)
+      );
+
+      setProgressToast('ローカルキャッシュへ保存中...');
       await cacheFileLocal(`annot:${key}`, savedBytes);
 
       if (state.entries[key]) {
@@ -2744,26 +3045,16 @@
       const fileName = `${key}_annotated.pdf`;
       if (isDriveConnected() && state.drive.config.autoSync) {
         setDriveSyncStatus('syncing');
+        setProgressToast('Google Drive へアップロード中...');
         const existing = state.drive.fileIndex.annotPdfs[fileName];
         const uploaded = await uploadOrUpdateDriveFile({
           existingFileId: existing ? existing.id : null,
-          subfolderName: '02_Annotated_PDFs',
+          parentFolderId: state.drive.folders['02_Annotated_PDFs'],
           fileName,
           mimeType: 'application/pdf',
           bodyData: savedBytes
         });
         state.drive.fileIndex.annotPdfs[fileName] = uploaded;
-
-        // Also sync my_library.bib
-        const bibUploaded = await uploadOrUpdateDriveFile({
-          existingFileId: state.drive.fileIndex.myLibraryBibId,
-          parentFolderId: state.drive.folders.root,
-          fileName: 'my_library.bib',
-          mimeType: 'text/plain; charset=utf-8',
-          bodyData: serializeMyLibraryBib()
-        });
-        state.drive.fileIndex.myLibraryBibId = bibUploaded.id;
-
         setDriveSyncStatus('synced');
         showToast(`${fileName} を保存し Google Drive へ同期しました`, 'success');
       } else {
@@ -2772,11 +3063,15 @@
     } catch (err) {
       console.error(err);
       setDriveSyncStatus('error');
-      showToast(`書込PDF保存エラー: ${err.message}`, 'error');
+      showToast(`書き込みPDF保存エラー: ${err.message}`, 'error');
+    } finally {
+      setProgressToast(null);
+      isSavingPdfNow = false;
     }
   }
 
   async function saveHandwrittenNotePdf() {
+    if (isSavingPdfNow) return;
     const rightDoc = state.workspace.rightDoc;
     const isStandalone = Boolean(state.selectedStandalone && state.selectedStandalone.type === 'hw');
     const noteKey = isStandalone ? state.selectedStandalone.id : state.selectedKey;
@@ -2786,8 +3081,17 @@
       ? state.standaloneNotes.handwritten[noteKey].fileName
       : `${noteKey}_note.pdf`;
 
+    isSavingPdfNow = true;
+    setProgressToast('手書きノートPDFを生成準備中...');
     try {
-      const savedBytes = await exportReEditablePdf(rightDoc.pdfBytes, rightDoc.pagesMeta, rightDoc.strokesByPage);
+      const savedBytes = await exportReEditablePdf(
+        rightDoc.pdfBytes,
+        rightDoc.pagesMeta,
+        rightDoc.strokesByPage,
+        (msg) => setProgressToast(msg)
+      );
+
+      setProgressToast('ローカルキャッシュへ保存中...');
       await cacheFileLocal(`hw:${noteKey}`, savedBytes);
 
       if (!isStandalone && state.entries[noteKey]) {
@@ -2797,10 +3101,11 @@
 
       if (isDriveConnected() && state.drive.config.autoSync) {
         setDriveSyncStatus('syncing');
+        setProgressToast('Google Drive へアップロード中...');
         const existing = state.drive.fileIndex.hwNotes[fileName];
         const uploaded = await uploadOrUpdateDriveFile({
           existingFileId: existing ? existing.id : null,
-          subfolderName: '03_Handwritten_Notes',
+          parentFolderId: state.drive.folders['03_Handwritten_Notes'],
           fileName,
           mimeType: 'application/pdf',
           bodyData: savedBytes
@@ -2808,15 +3113,6 @@
         state.drive.fileIndex.hwNotes[fileName] = uploaded;
         if (isStandalone) {
           state.standaloneNotes.handwritten[noteKey].driveFileId = uploaded.id;
-        } else {
-          const bibUploaded = await uploadOrUpdateDriveFile({
-            existingFileId: state.drive.fileIndex.myLibraryBibId,
-            parentFolderId: state.drive.folders.root,
-            fileName: 'my_library.bib',
-            mimeType: 'text/plain; charset=utf-8',
-            bodyData: serializeMyLibraryBib()
-          });
-          state.drive.fileIndex.myLibraryBibId = bibUploaded.id;
         }
         setDriveSyncStatus('synced');
         showToast(`${fileName} を保存し Google Drive へ同期しました`, 'success');
@@ -2827,6 +3123,9 @@
       console.error(err);
       setDriveSyncStatus('error');
       showToast(`手書きノート保存エラー: ${err.message}`, 'error');
+    } finally {
+      setProgressToast(null);
+      isSavingPdfNow = false;
     }
   }
 
@@ -2855,7 +3154,7 @@
         const existing = state.drive.fileIndex.mdNotes[fileName];
         const uploaded = await uploadOrUpdateDriveFile({
           existingFileId: existing ? existing.id : null,
-          subfolderName: '04_Markdown_Notes',
+          parentFolderId: state.drive.folders['04_Markdown_Notes'],
           fileName,
           mimeType: 'text/markdown; charset=utf-8',
           bodyData: content
@@ -2863,15 +3162,6 @@
         state.drive.fileIndex.mdNotes[fileName] = uploaded;
         if (isStandalone) {
           state.standaloneNotes.markdown[noteKey].driveFileId = uploaded.id;
-        } else {
-          const bibUploaded = await uploadOrUpdateDriveFile({
-            existingFileId: state.drive.fileIndex.myLibraryBibId,
-            parentFolderId: state.drive.folders.root,
-            fileName: 'my_library.bib',
-            mimeType: 'text/plain; charset=utf-8',
-            bodyData: serializeMyLibraryBib()
-          });
-          state.drive.fileIndex.myLibraryBibId = bibUploaded.id;
         }
         setDriveSyncStatus('synced');
         if (!silent) showToast(`${fileName} を保存し Google Drive へ同期しました`, 'success');
@@ -2886,7 +3176,7 @@
   }
 
   // =========================================================================
-  // 13. 3-PANE LIBRARY UI RENDERING
+  // 13. THREE-PANE LIBRARY UI RENDERING
   // =========================================================================
   function getFilteredSortedEntries() {
     const all = Object.values(state.entries);
@@ -2900,12 +3190,12 @@
       if (smart === 'read' && e.readstatus !== 'read') return false;
       if (smart === 'important' && !e.important) return false;
       if (smart === 'orphaned' && !e.orphaned) return false;
-      if (tag && !(e.keywords || []).includes(tag)) return false;
+      if (tag && !(e.tags || []).includes(tag)) return false;
 
       if (q) {
         const hay = [
           e.citationKey, e.title, e.author, e.venue, e.year,
-          (e.keywords || []).join(' '), e.summary
+          (e.tags || []).join(' '), e.summary
         ].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -2966,14 +3256,14 @@
 
     const tagMap = new Map();
     for (const e of all) {
-      for (const t of (e.keywords || [])) {
+      for (const t of (e.tags || [])) {
         tagMap.set(t, (tagMap.get(t) || 0) + 1);
       }
     }
     const tagListEl = document.getElementById('custom-tag-list');
     tagListEl.innerHTML = '';
     if (tagMap.size === 0) {
-      tagListEl.innerHTML = '<div class="px-2 py-1.5 text-[11px] text-slate-400">タグ未登録</div>';
+      tagListEl.innerHTML = '<div class="px-2 py-1.5 text-[11px] text-slate-400">タグ未登録（右ペインで追加）</div>';
     } else {
       for (const [t, cnt] of Array.from(tagMap.entries()).sort((a, b) => b[1] - a[1])) {
         const active = state.filter.tag === t;
@@ -2994,12 +3284,12 @@
     hwListEl.innerHTML = '';
     const hwItems = Object.values(state.standaloneNotes.handwritten);
     if (!hwItems.length) {
-      hwListEl.innerHTML = '<div class="text-[11px] text-slate-400 py-0.5 px-1">手書きノートなし</div>';
+      hwListEl.innerHTML = '<div class="text-[11px] text-slate-400 py-0.5">ノートなし</div>';
     } else {
       for (const item of hwItems) {
         const b = document.createElement('button');
         b.className = 'w-full text-left px-2 py-1 rounded-lg hover:bg-white text-slate-700 truncate font-medium';
-        b.textContent = `✍️ ${item.title}`;
+        b.textContent = `📓 ${item.title}`;
         b.addEventListener('click', () => openStandaloneNoteInWorkspace('hw', item.id));
         hwListEl.appendChild(b);
       }
@@ -3009,7 +3299,7 @@
     mdListEl.innerHTML = '';
     const mdItems = Object.values(state.standaloneNotes.markdown);
     if (!mdItems.length) {
-      mdListEl.innerHTML = '<div class="text-[11px] text-slate-400 py-0.5 px-1">Markdownメモなし</div>';
+      mdListEl.innerHTML = '<div class="text-[11px] text-slate-400 py-0.5">メモなし</div>';
     } else {
       for (const item of mdItems) {
         const b = document.createElement('button');
@@ -3032,7 +3322,7 @@
         <div class="bg-white rounded-2xl p-8 border border-slate-200 text-center max-w-md mx-auto mt-8 space-y-3">
           <div class="text-3xl">📚</div>
           <h3 class="text-sm font-bold text-slate-800">表示できる文献がありません</h3>
-          <p class="text-xs text-slate-500 leading-relaxed">「Drive設定」から Google Drive に接続して同期するか、ヘッダーの「__reference.bib」またはサンプルデータから文献を読み込んでください。</p>
+          <p class="text-xs text-slate-500 leading-relaxed">右上の「Drive設定」から Google Drive に接続して同期するか、サンプル文献データを読み込んで操作をお試しください。</p>
           <button onclick="document.getElementById('btn-load-sample').click()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
             ✨ サンプル文献データを生成
           </button>
@@ -3082,7 +3372,7 @@
             ${pill(e.assets?.md, '④ MD')}
           </div>
           <div class="flex items-center gap-1 flex-wrap justify-end">
-            ${(e.keywords || []).slice(0, 3).map(t => `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-medium">#${escapeHtml(t)}</span>`).join('')}
+            ${(e.tags || []).slice(0, 3).map(t => `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-medium">#${escapeHtml(t)}</span>`).join('')}
           </div>
         </div>
       `;
@@ -3140,11 +3430,14 @@
       doiLink.classList.add('hidden');
     }
 
-    document.getElementById('insp-orig-filename-badge').textContent = entry.origPdfName || `${entry.citationKey}.pdf`;
-    document.getElementById('dot-orig').className = `w-2 h-2 rounded-full ${entry.assets?.orig ? 'bg-emerald-500' : 'bg-slate-300'}`;
-    document.getElementById('dot-annot').className = `w-2 h-2 rounded-full ${entry.assets?.annot ? 'bg-emerald-500' : 'bg-slate-300'}`;
-    document.getElementById('dot-hw').className = `w-2 h-2 rounded-full ${entry.assets?.hw ? 'bg-emerald-500' : 'bg-slate-300'}`;
-    document.getElementById('dot-md').className = `w-2 h-2 rounded-full ${entry.assets?.md ? 'bg-emerald-500' : 'bg-slate-300'}`;
+    const setAssetBadge = (badgeId, subId, exists, subText) => {
+      document.getElementById(badgeId).className = `w-2.5 h-2.5 rounded-full ${exists ? 'bg-emerald-500' : 'bg-slate-300'}`;
+      document.getElementById(subId).textContent = subText;
+    };
+    setAssetBadge('badge-asset-orig', 'sub-asset-orig', entry.assets?.orig, entry.origPdfName || `${entry.citationKey}.pdf`);
+    setAssetBadge('badge-asset-annot', 'sub-asset-annot', entry.assets?.annot, entry.assets?.annot ? '保存済み' : '未作成');
+    setAssetBadge('badge-asset-hw', 'sub-asset-hw', entry.assets?.hw, entry.assets?.hw ? 'ノートあり' : '新規作成可');
+    setAssetBadge('badge-asset-md', 'sub-asset-md', entry.assets?.md, entry.assets?.md ? 'メモあり' : '新規作成可');
 
     document.querySelectorAll('#insp-status-group .status-opt').forEach(btn => {
       const active = btn.dataset.status === entry.readstatus;
@@ -3169,12 +3462,12 @@
 
     const activeTagsEl = document.getElementById('insp-active-tags');
     activeTagsEl.innerHTML = '';
-    for (const t of (entry.keywords || [])) {
+    for (const t of (entry.tags || [])) {
       const chip = document.createElement('span');
       chip.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold';
       chip.innerHTML = `<span>#${escapeHtml(t)}</span><button class="hover:text-rose-600 font-bold">×</button>`;
       chip.querySelector('button').addEventListener('click', () => {
-        entry.keywords = entry.keywords.filter(x => x !== t);
+        entry.tags = entry.tags.filter(x => x !== t);
         scheduleAutoSyncMyLibraryBib();
         renderLibraryAll();
       });
@@ -3182,17 +3475,17 @@
     }
 
     const allExistingTags = new Set();
-    Object.values(state.entries).forEach(x => (x.keywords || []).forEach(t => allExistingTags.add(t)));
+    Object.values(state.entries).forEach(x => (x.tags || []).forEach(t => allExistingTags.add(t)));
     const sugEl = document.getElementById('insp-suggested-tags');
     sugEl.innerHTML = '';
     for (const t of allExistingTags) {
-      if ((entry.keywords || []).includes(t)) continue;
+      if ((entry.tags || []).includes(t)) continue;
       const chip = document.createElement('button');
       chip.className = 'px-2 py-0.5 rounded-md bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 text-[11px] font-medium transition';
       chip.textContent = `+ #${t}`;
       chip.addEventListener('click', () => {
-        if (!entry.keywords) entry.keywords = [];
-        entry.keywords.push(t);
+        if (!entry.tags) entry.tags = [];
+        entry.tags.push(t);
         scheduleAutoSyncMyLibraryBib();
         renderLibraryAll();
       });
@@ -3317,21 +3610,24 @@
     document.getElementById('modal-drive-settings').classList.add('hidden');
   }
 
-  function generateStandaloneHtmlDownload() {
-    const clientIdVal = document.getElementById('cfg-client-id').value.trim() || state.drive.config.clientId;
-    const folderVal = document.getElementById('cfg-root-folder').value.trim() || state.drive.config.rootFolderName || 'ReferenceStudio';
+  function downloadClientIdEmbeddedHtml() {
+    const currentClientId = document.getElementById('cfg-client-id').value.trim() || state.drive.config.clientId;
+    const currentRoot = document.getElementById('cfg-root-folder').value.trim() || state.drive.config.rootFolderName || 'ReferenceStudio';
+    const currentAuto = document.getElementById('cfg-auto-sync').checked;
 
-    let htmlSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-    htmlSource = htmlSource.replace(
-      /const DEFAULT_GOOGLE_CLIENT_ID = '[^']*';/,
-      `const DEFAULT_GOOGLE_CLIENT_ID = '${clientIdVal.replace(/'/g, "\\'")}';`
-    );
-    htmlSource = htmlSource.replace(
-      /const DEFAULT_ROOT_FOLDER_NAME = '[^']*';/,
-      `const DEFAULT_ROOT_FOLDER_NAME = '${folderVal.replace(/'/g, "\\'")}';`
+    const newEmbeddedObj = {
+      clientId: currentClientId,
+      rootFolderName: currentRoot,
+      autoSync: currentAuto
+    };
+
+    let htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    htmlContent = htmlContent.replace(
+      /const EMBEDDED_DRIVE_CONFIG = \{[\s\S]*?\};/,
+      `const EMBEDDED_DRIVE_CONFIG = ${JSON.stringify(newEmbeddedObj, null, 4)};`
     );
 
-    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' });
+    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -3342,58 +3638,55 @@
   }
 
   // =========================================================================
-  // 15. INITIALIZATION, SAMPLE DATA & EVENT WIRING
+  // 15. INITIALIZATION & SAMPLE DATA
   // =========================================================================
   function loadSampleData() {
     const sampleBib = `
 @Article{Vaswani2017,
-  title   = {Attention Is All You Need},
-  author  = {Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and Uszkoreit, Jakob},
-  year    = 2017,
-  month   = Jun,
-  volume  = 30,
+  title = {Attention Is All You Need},
+  author = {Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and Uszkoreit, Jakob},
+  year = {2017},
+  month = Dec,
   journal = {Advances in Neural Information Processing Systems (NeurIPS)},
-  doi     = {10.48550/arXiv.1706.03762},
-  file    = {:Vaswani2017.pdf:PDF},
-  groups  = {kiyose, jabref_internal}
+  doi = {10.48550/arXiv.1706.03762},
+  file = {:Vaswani2017.pdf:PDF},
+  groups = {kiyose, ignore_me}
 }
 @Article{Casiez2012,
-  title   = {One Euro Filter: A Simple Speed-based Low-pass Filter for Noisy Input in Interactive Systems},
-  author  = {Casiez, Géry and Roussel, Nicolas and Vogel, Daniel},
-  year    = 2012,
-  month   = May,
+  title = {One Euro Filter: A Simple Speed-based Low-pass Filter for Noisy Input in Interactive Systems},
+  author = {Casiez, Géry and Roussel, Nicolas and Vogel, Daniel},
+  year = {2012},
+  month = May,
   journal = {Proceedings of the SIGCHI Conference on Human Factors in Computing Systems},
-  doi     = {10.1145/2207676.2208639},
-  file    = {:Casiez2012.pdf:PDF}
+  doi = {10.1145/2207676.2208639},
+  file = {:Casiez2012.pdf:PDF}
 }
-@InProceedings{Tanaka2026,
-  title     = {二層書誌管理とベクター手書きPDF統合による学術研究ワークスペース},
-  author    = {田中 健太 and 佐藤 美咲},
-  year      = 2026,
-  month     = Oct,
+@InProceedings{Tanaka2025,
+  title = {研究ワークフローにおける二層書誌管理と手書きPDF統合手法},
+  author = {田中 健太 and 佐藤 美咲},
+  year = {2025},
   booktitle = {情報処理学会研究報告},
-  file      = {:Tanaka2026\_paper.pdf:PDF}
+  file = {:Tanaka2025.pdf:PDF}
 }`;
     const parsedMaster = parseBibTeX(sampleBib, true);
     mergeBibLibraries(parsedMaster, {});
     state.entries['Vaswani2017'].readstatus = 'read';
     state.entries['Vaswani2017'].important = true;
     state.entries['Vaswani2017'].rating = 5;
-    state.entries['Vaswani2017'].keywords = ['Transformer', '深層学習基盤'];
-    state.entries['Vaswani2017'].summary = '自己注意機構（Self-Attention）のみで構成された系列変換アーキテクチャを提案。';
+    state.entries['Vaswani2017'].tags = ['Transformer', '深層学習基盤'];
+    state.entries['Vaswani2017'].summary = '自己注意機構（Self-Attention）のみで構成された系列変換モデルを提案。';
 
-    state.entries['Tanaka2026'].readstatus = 'reading';
-    state.entries['Tanaka2026'].keywords = ['研究ツール', '二層BibTeX'];
-    state.entries['Tanaka2026'].summary = '読み取り専用__reference.bibとmy_library.bibを分離し、iPad手書きPDFとMarkdownを連携。';
+    state.entries['Tanaka2025'].readstatus = 'reading';
+    state.entries['Tanaka2025'].tags = ['研究ツール', '文献管理'];
+    state.entries['Tanaka2025'].summary = '原本bibと整理用bibを分離し、iPad手書きノートとMarkdownを双方向リンクする手法。';
 
     state.selectedKey = 'Vaswani2017';
     persistLibraryState();
     renderLibraryAll();
-    showToast('サンプル文献3件を読み込みました（unbracedフィールド解析 & groups除外済）', 'success');
+    showToast('サンプル文献3件を読み込みました（JabRefのgroupsは自動除外済）', 'success');
   }
 
   function wireAllEvents() {
-    // Navigation
     document.getElementById('nav-library-btn').addEventListener('click', () => switchMainView('library'));
     document.getElementById('nav-workspace-btn').addEventListener('click', () => {
       if (state.selectedKey) openPaperInWorkspace(state.selectedKey, state.workspace.leftLayer, state.workspace.rightTab);
@@ -3401,20 +3694,19 @@
     });
     document.getElementById('btn-back-library').addEventListener('click', () => switchMainView('library'));
 
-    // Drive Settings & Sync
     document.getElementById('btn-drive-settings').addEventListener('click', openDriveSettingsModal);
     document.getElementById('btn-close-drive-modal').addEventListener('click', closeDriveSettingsModal);
     document.getElementById('btn-drive-sync').addEventListener('click', () => syncWithGoogleDrive());
     document.getElementById('btn-drive-signin').addEventListener('click', () => {
       state.drive.config.clientId = document.getElementById('cfg-client-id').value.trim();
-      state.drive.config.rootFolderName = document.getElementById('cfg-root-folder').value.trim() || DEFAULT_ROOT_FOLDER_NAME;
+      state.drive.config.rootFolderName = document.getElementById('cfg-root-folder').value.trim() || 'ReferenceStudio';
       state.drive.config.autoSync = document.getElementById('cfg-auto-sync').checked;
       saveDriveConfigToStorage();
-      signInGoogleDrive('');
+      signInGoogleDrive();
     });
     document.getElementById('btn-save-drive-cfg').addEventListener('click', () => {
       state.drive.config.clientId = document.getElementById('cfg-client-id').value.trim();
-      state.drive.config.rootFolderName = document.getElementById('cfg-root-folder').value.trim() || DEFAULT_ROOT_FOLDER_NAME;
+      state.drive.config.rootFolderName = document.getElementById('cfg-root-folder').value.trim() || 'ReferenceStudio';
       state.drive.config.autoSync = document.getElementById('cfg-auto-sync').checked;
       saveDriveConfigToStorage();
       showToast('Google Drive 設定を保存しました', 'success');
@@ -3422,11 +3714,18 @@
     document.getElementById('btn-drive-signout').addEventListener('click', signOutGoogleDrive);
 
     document.getElementById('btn-copy-origin').addEventListener('click', () => {
-      copyTextToClipboard(window.location.origin, 'オリジンURLをコピーしました');
+      const text = window.location.origin;
+      const tmp = document.createElement('textarea');
+      tmp.value = text;
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand('copy');
+      tmp.remove();
+      showToast('オリジンURLをコピーしました', 'success');
     });
-    document.getElementById('btn-download-html').addEventListener('click', generateStandaloneHtmlDownload);
 
-    // my_library.bib Modal
+    document.getElementById('btn-download-html').addEventListener('click', downloadClientIdEmbeddedHtml);
+
     document.getElementById('btn-bib-modal').addEventListener('click', () => {
       document.getElementById('bib-raw-textarea').value = serializeMyLibraryBib();
       document.getElementById('modal-bib-viewer').classList.remove('hidden');
@@ -3435,7 +3734,10 @@
       document.getElementById('modal-bib-viewer').classList.add('hidden');
     });
     document.getElementById('btn-copy-bib').addEventListener('click', () => {
-      copyTextToClipboard(document.getElementById('bib-raw-textarea').value, 'my_library.bib をコピーしました');
+      const ta = document.getElementById('bib-raw-textarea');
+      ta.select();
+      document.execCommand('copy');
+      showToast('my_library.bib をコピーしました', 'success');
     });
     document.getElementById('btn-download-bib').addEventListener('click', () => {
       const blob = new Blob([serializeMyLibraryBib()], { type: 'text/plain;charset=utf-8' });
@@ -3447,19 +3749,10 @@
       setTimeout(() => URL.revokeObjectURL(url), 3000);
     });
 
-    // Local Quick Import (__reference.bib & Batch PDFs)
-    document.getElementById('btn-import-bib').addEventListener('click', () => {
-      document.getElementById('input-import-bib').click();
+    document.getElementById('btn-local-import').addEventListener('click', () => {
+      document.getElementById('local-file-input').click();
     });
-    document.getElementById('input-import-bib').addEventListener('change', async (e) => {
-      await handleLocalFilesImport(Array.from(e.target.files || []));
-      e.target.value = '';
-    });
-
-    document.getElementById('btn-import-pdfs').addEventListener('click', () => {
-      document.getElementById('input-import-pdfs').click();
-    });
-    document.getElementById('input-import-pdfs').addEventListener('change', async (e) => {
+    document.getElementById('local-file-input').addEventListener('change', async (e) => {
       await handleLocalFilesImport(Array.from(e.target.files || []));
       e.target.value = '';
     });
@@ -3474,7 +3767,6 @@
 
     document.getElementById('btn-load-sample').addEventListener('click', loadSampleData);
 
-    // Search & Sort
     const searchInput = document.getElementById('lib-search-input');
     const clearSearchBtn = document.getElementById('btn-clear-search');
     searchInput.addEventListener('input', () => {
@@ -3493,21 +3785,12 @@
       renderLibraryCenterPane();
     });
 
-    // Inspector Actions
     document.getElementById('insp-important-btn').addEventListener('click', () => {
       const e = state.entries[state.selectedKey];
       if (!e) return;
       e.important = !e.important;
       scheduleAutoSyncMyLibraryBib();
       renderLibraryAll();
-    });
-
-    document.getElementById('btn-copy-citekey').addEventListener('click', () => {
-      if (state.selectedKey) copyTextToClipboard(state.selectedKey, `引用キー「${state.selectedKey}」をコピーしました`);
-    });
-    document.getElementById('btn-copy-bibtex').addEventListener('click', () => {
-      const e = state.entries[state.selectedKey];
-      if (e) copyTextToClipboard(formatSingleBibEntry(e), 'BibTeX エントリをコピーしました');
     });
 
     document.querySelectorAll('#insp-status-group .status-opt').forEach(btn => {
@@ -3525,9 +3808,9 @@
       const input = document.getElementById('insp-tag-input');
       const val = input.value.trim().replace(/^#/, '');
       if (!e || !val) return;
-      if (!e.keywords) e.keywords = [];
-      if (!e.keywords.includes(val)) {
-        e.keywords.push(val);
+      if (!e.tags) e.tags = [];
+      if (!e.tags.includes(val)) {
+        e.tags.push(val);
         scheduleAutoSyncMyLibraryBib();
         renderLibraryAll();
       }
@@ -3545,47 +3828,20 @@
       scheduleAutoSyncMyLibraryBib();
     });
 
-    // Individual File Launchers in Inspector
+    document.getElementById('btn-insp-attach-pdf').addEventListener('click', () => {
+      document.getElementById('attach-pdf-input').click();
+    });
     document.getElementById('btn-launch-orig').addEventListener('click', () => {
-      if (state.selectedKey) {
-        setWorkspaceLayout('left-only');
-        openPaperInWorkspace(state.selectedKey, 'orig', 'hw');
-      }
+      if (state.selectedKey) openPaperInWorkspace(state.selectedKey, 'orig', 'hw');
     });
-    document.getElementById('btn-manual-orig').addEventListener('click', () => {
-      document.getElementById('input-manual-orig').click();
-    });
-    document.getElementById('input-manual-orig').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      const key = state.selectedKey;
-      if (!file || !key || !state.entries[key]) return;
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      await cacheFileLocal(`orig:${key}`, bytes);
-      state.entries[key].assets.orig = true;
-      state.entries[key].origPdfName = file.name;
-      scheduleAutoSyncMyLibraryBib();
-      renderLibraryAll();
-      showToast(`${file.name} を原本PDFとして紐づけました`, 'success');
-      e.target.value = '';
-    });
-
     document.getElementById('btn-launch-annot').addEventListener('click', () => {
-      if (state.selectedKey) {
-        setWorkspaceLayout('left-only');
-        openPaperInWorkspace(state.selectedKey, 'annot', 'hw');
-      }
+      if (state.selectedKey) openPaperInWorkspace(state.selectedKey, 'annot', 'hw');
     });
     document.getElementById('btn-launch-hw').addEventListener('click', () => {
-      if (state.selectedKey) {
-        setWorkspaceLayout('right-only');
-        openPaperInWorkspace(state.selectedKey, 'orig', 'hw');
-      }
+      if (state.selectedKey) openPaperInWorkspace(state.selectedKey, 'orig', 'hw');
     });
     document.getElementById('btn-launch-md').addEventListener('click', () => {
-      if (state.selectedKey) {
-        setWorkspaceLayout('right-only');
-        openPaperInWorkspace(state.selectedKey, 'orig', 'md');
-      }
+      if (state.selectedKey) openPaperInWorkspace(state.selectedKey, 'orig', 'md');
     });
     document.getElementById('btn-launch-split').addEventListener('click', () => {
       if (state.selectedKey) {
@@ -3594,7 +3850,6 @@
       }
     });
 
-    // Standalone Note Creation
     document.getElementById('btn-new-standalone-hw').addEventListener('click', async () => {
       const id = 'hw_note_' + Date.now().toString(36);
       const title = `研究ノート_${new Date().toISOString().slice(0, 10)}`;
@@ -3617,7 +3872,6 @@
       openStandaloneNoteInWorkspace('md', id);
     });
 
-    // Workspace Pen / Color / Width / Layout
     document.querySelectorAll('.ws-tool-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         state.workspace.tool = btn.dataset.tool;
@@ -3685,7 +3939,6 @@
       setWorkspaceLayout(e.target.value);
     });
 
-    // Left Pane PDF Controls
     document.getElementById('btn-pdf-layer-orig').addEventListener('click', () => {
       state.workspace.leftLayer = 'orig';
       updateLeftLayerToggleUI();
@@ -3710,6 +3963,7 @@
           state.entries[state.selectedKey].assets.orig = true;
           state.entries[state.selectedKey].origPdfName = file.name;
           await persistLibraryState();
+          renderLibraryAll();
         }
       }
       state.workspace.leftDoc.pdfBytes = bytes;
@@ -3719,12 +3973,6 @@
       e.target.value = '';
     });
 
-    document.getElementById('btn-left-prev-page').addEventListener('click', () => {
-      scrollToLeftPage(state.workspace.leftDoc.currentPage - 1);
-    });
-    document.getElementById('btn-left-next-page').addEventListener('click', () => {
-      scrollToLeftPage(state.workspace.leftDoc.currentPage + 1);
-    });
     document.getElementById('btn-left-zoom-out').addEventListener('click', () => {
       state.workspace.leftDoc.zoom = Math.max(0.5, state.workspace.leftDoc.zoom - 0.15);
       renderLeftPaperPdf();
@@ -3733,9 +3981,12 @@
       state.workspace.leftDoc.zoom = Math.min(3.0, state.workspace.leftDoc.zoom + 0.15);
       renderLeftPaperPdf();
     });
+    document.getElementById('btn-left-fit').addEventListener('click', () => {
+      state.workspace.leftDoc.zoom = 1.0;
+      renderLeftPaperPdf();
+    });
     document.getElementById('btn-save-annotated-pdf').addEventListener('click', saveAnnotatedPaperPdf);
 
-    // Right Pane Tab & Controls
     document.getElementById('btn-right-tab-hw').addEventListener('click', () => {
       state.workspace.rightTab = 'hw';
       updateRightTabUI();
@@ -3762,16 +4013,6 @@
     });
     document.getElementById('btn-save-hw-pdf').addEventListener('click', saveHandwrittenNotePdf);
 
-    // Markdown Template, Autocomplete & Save
-    document.getElementById('btn-md-insert-template').addEventListener('click', () => {
-      const entry = state.selectedKey ? state.entries[state.selectedKey] : null;
-      const tpl = buildMarkdownTemplate(entry, state.selectedKey || 'Note');
-      const ta = document.getElementById('md-textarea');
-      ta.value = ta.value ? `${ta.value}\n\n${tpl}` : tpl;
-      updateMarkdownPreview();
-      showToast('論文ノートテンプレートを挿入しました');
-    });
-
     document.querySelectorAll('.md-mode-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.mdmode;
@@ -3794,7 +4035,7 @@
       updateMarkdownPreview();
       handleWikiLinkAutocomplete();
       clearTimeout(mdAutoSaveTimer);
-      mdAutoSaveTimer = setTimeout(() => saveMarkdownNote(true), 1600);
+      mdAutoSaveTimer = setTimeout(() => saveMarkdownNote(true), 1500);
     });
 
     function handleWikiLinkAutocomplete() {
@@ -3835,7 +4076,7 @@
     document.getElementById('btn-insert-citekey').addEventListener('click', () => {
       const keys = Object.keys(state.entries);
       if (!keys.length) {
-        showToast('引用可能な文献がありません', 'warn');
+        showToast('引用可能な文献がまだありません', 'warn');
         return;
       }
       const pos = mdTextarea.selectionStart;
@@ -3867,8 +4108,10 @@
         bibCount += Object.keys(parsed).length;
       } else if (lower.endsWith('.pdf')) {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        const fakeMap = { [file.name]: { name: file.name } };
-        const matchedEntry = Object.values(state.entries).find(e => Boolean(matchOriginalPdfFile(e, fakeMap)));
+        const baseName = file.name.replace(/\.pdf$/i, '');
+        const matchedEntry = Object.values(state.entries).find(e =>
+          e.origPdfName === file.name || e.citationKey === baseName
+        );
         if (matchedEntry) {
           await cacheFileLocal(`orig:${matchedEntry.citationKey}`, bytes);
           matchedEntry.assets.orig = true;
