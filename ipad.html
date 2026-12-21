@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ReferenceStudio iPad v3.1</title>
+  <link rel="manifest" href="./manifest.json">
+  <style>
+    :root {
+      --bg: #f1f5f9; --panel: #ffffff; --border: #e2e8f0;
+      --text: #0f172a; --muted: #64748b; --accent: #2563eb;
+      --danger: #dc2626; --ok: #16a34a; --dark: #1e293b;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; background: var(--bg); color: var(--text); }
+    .app-shell { display: flex; flex-direction: column; height: 100dvh; }
+    .topbar {
+      height: 52px; background: var(--dark); color: #fff; padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+    }
+    .brand { font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .nav-tabs { display: flex; gap: 4px; background: rgba(255,255,255,0.1); padding: 3px; border-radius: 10px; }
+    .nav-tab {
+      border: none; background: transparent; color: #cbd5e1; padding: 6px 12px; border-radius: 7px;
+      font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .nav-tab.active { background: #fff; color: var(--dark); }
+    .top-actions { display: flex; align-items: center; gap: 6px; }
+    .btn {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-dark { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.2); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .btn-xs { padding: 3px 8px; font-size: 11px; }
+    .status-pill { font-size: 11px; padding: 4px 9px; border-radius: 999px; background: rgba(255,255,255,0.14); color: #e2e8f0; white-space: nowrap; }
+    .status-pill.ok { background: rgba(22,163,74,0.35); color: #bbf7d0; }
+    .status-pill.warn { background: rgba(245,158,11,0.35); color: #fef08a; }
+
+    .main-area { flex: 1; position: relative; overflow: hidden; }
+    .view { display: none; height: 100%; width: 100%; overflow: hidden; }
+    .view.active { display: flex; }
+
+    /* ===== Shelf & Library ===== */
+    .split-shelf { width: 100%; height: 100%; display: grid; grid-template-columns: 240px 1fr; overflow: hidden; }
+    .shelf-sidebar { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 12px 10px; }
+    .shelf-main { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+    .shelf-header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .text-input, .select-input { border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; color: var(--text); }
+    .shelf-grid { flex: 1; overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-content: start; }
+    .note-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+      display: flex; flex-direction: column; gap: 6px; cursor: pointer;
+    }
+    .note-card:active { transform: scale(0.99); }
+    .note-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+    .note-title { font-weight: 700; font-size: 14px; line-height: 1.35; }
+    .pill { font-size: 11px; padding: 2px 7px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+    .pill-blue { background: #eff6ff; color: #1d4ed8; }
+    .pill-cyan { background: #ecfeff; color: #0e7490; }
+    .pill-gray { background: #f1f5f9; color: #475569; }
+    .pill-amber { background: #fef3c7; color: #b45309; }
+    .side-sec { margin-bottom: 14px; }
+    .side-sec-title { font-size: 11px; font-weight: 700; color: var(--muted); padding: 0 6px 6px; display: flex; justify-content: space-between; align-items: center; }
+    .side-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+    .side-item.active { background: #eff6ff; color: var(--accent); font-weight: 700; }
+
+    /* ===== Papers List ===== */
+    .papers-wrap { width: 100%; height: 100%; display: flex; flex-direction: column; }
+    .papers-list { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .paper-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+    .paper-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .st-badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; font-weight: 700; border: 1px solid transparent; white-space: nowrap; }
+
+    /* ===== Studio (2-pane PDF + Ink) ===== */
+    #view-studio.active { display: flex; flex-direction: column; }
+    .studio-toolbar {
+      background: var(--panel); border-bottom: 1px solid var(--border); padding: 6px 10px;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex-shrink: 0;
+    }
+    .tool-group { display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 3px; border-radius: 9px; }
+    .tool-btn {
+      border: none; background: transparent; padding: 6px 9px; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text);
+    }
+    .tool-btn.active { background: var(--accent); color: #fff; }
+    .color-dot { width: 22px; height: 22px; border-radius: 999px; border: 2px solid #fff; box-shadow: 0 0 0 1px #cbd5e1; cursor: pointer; }
+    .color-dot.active { box-shadow: 0 0 0 2px var(--accent); transform: scale(1.1); }
+    .studio-body { flex: 1; display: flex; overflow: hidden; position: relative; }
+    .studio-pane { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+    .studio-pane.left-ref { border-right: 2px solid #cbd5e1; background: #e2e8f0; }
+    .studio-pane.hidden { display: none; }
+    .pane-head {
+      background: #f8fafc; border-bottom: 1px solid var(--border); padding: 6px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700;
+    }
+    .canvas-scroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; background: #cbd5e1; }
+    .ink-page-wrap { position: relative; background: #fff; box-shadow: 0 4px 18px rgba(15,23,42,0.18); flex-shrink: 0; }
+    .ink-pdf-canvas, .ink-draw-canvas { position: absolute; left: 0; top: 0; }
+    .ink-page-badge { position: absolute; right: 8px; bottom: 8px; background: rgba(15,23,42,0.65); color: #fff; font-size: 11px; padding: 2px 7px; border-radius: 6px; pointer-events: none; }
+
+    /* ===== Right Ref & Meta Drawer ===== */
+    .ref-drawer {
+      width: 320px; background: var(--panel); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow-y: auto; padding: 12px; gap: 12px; flex-shrink: 0;
+    }
+    .ref-drawer.hidden { display: none; }
+    .ref-item { background: #f8fafc; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+    .drawer-sec { border-top: 1px dashed var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+
+    /* ===== Modal & Toast ===== */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: none;
+      align-items: center; justify-content: center; z-index: 1000; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card { background: #fff; border-radius: 14px; max-width: 480px; width: 100%; padding: 18px; display: flex; flex-direction: column; gap: 12px; max-height: 90dvh; overflow-y: auto; }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--dark); color: #fff; padding: 10px 16px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; z-index: 2000; display: none; max-width: 90vw;
+    }
+    .toast.show { display: block; }
+    .empty-banner { text-align: center; color: var(--muted); padding: 48px 20px; width: 100%; }
+
+    @media (max-width: 820px) {
+      .split-shelf { grid-template-columns: 190px 1fr; }
+      .ref-drawer { position: absolute; right: 0; top: 0; bottom: 0; z-index: 40; box-shadow: -6px 0 24px rgba(0,0,0,0.18); }
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v3.1</span></div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
+      <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
+      <button class="nav-tab" id="tab-studio" onclick="switchTab('studio')">✏️ スタジオ</button>
+    </div>
+    <div class="top-actions">
+      <span class="status-pill" id="sync-pill">未接続</span>
+      <button class="btn btn-sm btn-dark" onclick="syncDriveVault()">↻ 同期</button>
+      <button class="btn btn-sm btn-dark" onclick="openModal('modal-settings')">⚙</button>
+    </div>
+  </header>
+
+  <main class="main-area">
+    <!-- ===== 1. ノート棚 ===== -->
+    <section class="view active" id="view-notes">
+      <div class="split-shelf">
+        <aside class="shelf-sidebar" id="ipad-notes-sidebar"></aside>
+        <div class="shelf-main">
+          <div class="shelf-header">
+            <input type="search" class="text-input" id="ipad-note-search" placeholder="ノート名・フォルダ・論文で検索..." style="flex:1; min-width:160px;" oninput="renderNotesShelf()">
+            <button class="btn btn-sm btn-primary" onclick="openNewNoteModal()">＋ 新規ノート</button>
+            <button class="btn btn-sm" onclick="promptNewFolder()">📁 新規フォルダ</button>
+          </div>
+          <div class="shelf-grid" id="ipad-notes-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 2. 文献リスト ===== -->
+    <section class="view" id="view-papers">
+      <div class="papers-wrap">
+        <div class="shelf-header">
+          <input type="search" class="text-input" id="ipad-paper-search" placeholder="タイトル・著者・引用キー・タグで検索..." style="flex:1; min-width:180px;" oninput="renderPapersList()">
+          <select class="select-input" id="ipad-paper-status" onchange="renderPapersList()">
+            <option value="">すべてのステータス</option>
+            <option value="unread">🆕 未読</option>
+            <option value="toread">🔖 要読</option>
+            <option value="reading">📖 精読中</option>
+            <option value="skimmed">👀 ざっと見</option>
+            <option value="read">✅ 読了</option>
+            <option value="__important__">⭐ 重要論文のみ</option>
+          </select>
+        </div>
+        <div class="papers-list" id="ipad-papers-list"></div>
+      </div>
+    </section>
+
+    <!-- ===== 3. 手書き & PDF スタジオ ===== -->
+    <section class="view" id="view-studio">
+      <div class="studio-toolbar">
+        <button class="btn btn-sm" onclick="switchTab('notes')">← 棚へ</button>
+        <div class="tool-group">
+          <button class="tool-btn active" id="t-pen" onclick="setInkTool('pen')">🖊 ペン</button>
+          <button class="tool-btn" id="t-highlighter" onclick="setInkTool('highlighter')">🖍 蛍光</button>
+          <button class="tool-btn" id="t-eraser" onclick="setInkTool('eraser')">⌫ 消去</button>
+          <button class="tool-btn" id="t-pan" onclick="setInkTool('pan')">✋ スクロール</button>
+        </div>
+        <div class="tool-group" id="color-palette">
+          <button class="color-dot active" style="background:#111827" onclick="pickColor('#111827', this)"></button>
+          <button class="color-dot" style="background:#2563eb" onclick="pickColor('#2563eb', this)"></button>
+          <button class="color-dot" style="background:#dc2626" onclick="pickColor('#dc2626', this)"></button>
+          <button class="color-dot" style="background:#16a34a" onclick="pickColor('#16a34a', this)"></button>
+          <button class="color-dot" style="background:#fde047" onclick="pickColor('#fde047', this)"></button>
+        </div>
+        <select class="select-input" id="ink-width-sel" onchange="setInkWidth(this.value)" style="padding:5px 8px;">
+          <option value="1.5">極細</option>
+          <option value="2.2" selected>標準</option>
+          <option value="3.8">太字</option>
+          <option value="6">極太</option>
+        </select>
+        <button class="btn btn-sm" id="btn-pencil-only" onclick="togglePencilOnly()">✏️ Pencil専用: OFF</button>
+        <button class="btn btn-sm" onclick="undoInk()">↶</button>
+        <button class="btn btn-sm" onclick="redoInk()">↷</button>
+        <button class="btn btn-sm" onclick="zoomStudio(-0.15)">－</button>
+        <button class="btn btn-sm" onclick="zoomStudio(0.15)">＋</button>
+        <button class="btn btn-sm" id="btn-add-page" onclick="addStudioPage()">＋頁</button>
+        <div style="margin-left:auto; display:flex; gap:6px; align-items:center;">
+          <button class="btn btn-sm" id="btn-toggle-split" onclick="toggleRefSplit()">◫ 参照PDF</button>
+          <button class="btn btn-sm" onclick="toggleRefDrawer()">📚 詳細・参考文献</button>
+          <button class="btn btn-sm btn-primary" id="btn-save-studio" onclick="saveStudioPdf()">☁ Drive保存</button>
+        </div>
+      </div>
+
+      <div class="studio-body">
+        <div class="studio-pane left-ref hidden" id="pane-ref-pdf">
+          <div class="pane-head">
+            <span id="ref-pane-title">参照論文 PDF</span>
+            <select class="select-input" id="ref-paper-picker" style="padding:3px 6px; font-size:12px; max-width:220px;" onchange="loadReferencePaperPdf(this.value)">
+              <option value="">-- 参照論文を選択 --</option>
+            </select>
+          </div>
+          <div class="canvas-scroll" id="ref-pdf-container">
+            <div class="empty-banner">右上のリストから参照したい論文 PDF を選択できます</div>
+          </div>
+        </div>
+
+        <div class="studio-pane" id="pane-main-ink">
+          <div class="pane-head">
+            <span id="studio-doc-title">ノート未選択</span>
+            <span id="studio-page-indicator" style="color:var(--muted);">0 / 0</span>
+          </div>
+          <div class="canvas-scroll" id="main-ink-container">
+            <div class="empty-banner">ノート棚または文献タブから開いてください</div>
+          </div>
+        </div>
+
+        <aside class="ref-drawer hidden" id="studio-ref-drawer"></aside>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ===== 設定モーダル ===== -->
+<div class="modal-backdrop" id="modal-settings">
+  <div class="modal-card">
+    <h3 style="margin:0;">⚙ Google Drive 同期設定</h3>
+    <div style="font-size:12px; color:var(--muted); line-height:1.5;">
+      Google Cloud Console で作成した <strong>OAuth 2.0 クライアント ID（ウェブアプリケーション）</strong> を入力します。<br>
+      <code>config.js</code> に書き込んでおくと、別ブラウザでも再入力不要です。
+    </div>
+    <label style="font-size:12px; font-weight:700;">Google Client ID
+      <input type="text" class="text-input" id="cfg-client-id" style="width:100%; margin-top:4px;" placeholder="xxxx.apps.googleusercontent.com">
+    </label>
+    <label style="font-size:12px; font-weight:700;">Drive ルートフォルダ名
+      <input type="text" class="text-input" id="cfg-root-name" style="width:100%; margin-top:4px;" value="ReferenceStudio">
+    </label>
+    <label style="font-size:12px; font-weight:700;">原本 BibTeX ファイル名（01_Original_PDFs 内）
+      <input type="text" class="text-input" id="cfg-master-bib" style="width:100%; margin-top:4px;" value="__reference.bib">
+    </label>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+      <button class="btn" onclick="signOutDrive()">ログアウト</button>
+      <button class="btn" onclick="closeModal('modal-settings')">閉じる</button>
+      <button class="btn btn-primary" onclick="saveSettingsAndConnect()">保存して接続</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 新規ノート作成モーダル ===== -->
+<div class="modal-backdrop" id="modal-new-note">
+  <div class="modal-card">
+    <h3 style="margin:0;">📓 新規手書きノートを作成</h3>
+    <label style="font-size:12px; font-weight:700;">ノート名（ファイル名）
+      <input type="text" class="text-input" id="new-note-title" style="width:100%; margin-top:4px;" placeholder="例: 2026-12_境界条件の考察">
+    </label>
+    <label style="font-size:12px; font-weight:700;">保存先フォルダ（03_Handwritten_Notes/ 配下）
+      <select class="select-input" id="new-note-folder" style="width:100%; margin-top:4px;"></select>
+    </label>
+    <label style="font-size:12px; font-weight:700;">用紙テンプレート
+      <select class="select-input" id="new-note-template" style="width:100%; margin-top:4px;">
+        <option value="grid">5mm 方眼（おすすめ）</option>
+        <option value="lined">横罫線 (7mm)</option>
+        <option value="dot">ドット方眼</option>
+        <option value="blank">無地</option>
+      </select>
+    </label>
+    <label style="font-size:12px; font-weight:700;">最初に紐づける参考文献（任意）
+      <select class="select-input" id="new-note-ref" style="width:100%; margin-top:4px;">
+        <option value="">（なし / 後で追加）</option>
+      </select>
+    </label>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+      <button class="btn" onclick="closeModal('modal-new-note')">キャンセル</button>
+      <button class="btn btn-primary" onclick="createNewNote()">作成して開く</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="./config.js"></script>
+<script src="./core.js"></script>
+<script src="./drive_sync.js"></script>
+<script src="./ink_engine.js"></script>
+<script>
+  'use strict';
+  const Core = window.RefStudioCore;
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+
+  const appState = {
+    papers: [],
+    paperMap: new Map(),
+    allInkFiles: [],
+    inkFolders: [],
+    notesMeta: { version: 1, notes: {} },
+    masterBibRel: '',
+    shelfScope: 'all',
+    shelfFolder: '',
+    activeDoc: null,
+    mainEngine: null,
+    refEngine: null
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  function jsAttr(s) { return esc(JSON.stringify(String(s == null ? '' : s))); }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+
+  function setSyncPill(text, cls) {
+    const el = document.getElementById('sync-pill');
+    el.textContent = text;
+    el.className = 'status-pill' + (cls ? ' ' + cls : '');
+  }
+
+  function openModal(id) {
+    if (id === 'modal-settings') {
+      document.getElementById('cfg-client-id').value = DriveSync.clientId || '';
+      document.getElementById('cfg-root-name').value = DriveSync.rootFolderName || 'ReferenceStudio';
+      document.getElementById('cfg-master-bib').value = DriveSync.masterBibName || '__reference.bib';
+    }
+    document.getElementById(id).classList.add('open');
+  }
+  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+  function switchTab(name) {
+    ['notes', 'papers', 'studio'].forEach(t => {
+      document.getElementById('view-' + t).classList.toggle('active', t === name);
+      document.getElementById('tab-' + t).classList.toggle('active', t === name);
+    });
+    if (name === 'notes') renderNotesShelf();
+    if (name === 'papers') renderPapersList();
+  }
+
+  async function saveSettingsAndConnect() {
+    const cid = document.getElementById('cfg-client-id').value.trim();
+    const root = document.getElementById('cfg-root-name').value.trim() || 'ReferenceStudio';
+    const masterBib = document.getElementById('cfg-master-bib').value.trim() || '__reference.bib';
+    DriveSync.setSettings(cid, root, masterBib);
+    closeModal('modal-settings');
+    await syncDriveVault();
+  }
+
+  function signOutDrive() {
+    DriveSync.signOut();
+    setSyncPill('未接続', '');
+    closeModal('modal-settings');
+    showToast('Google アカウントからログアウトしました');
+  }
+
+  async function syncDriveVault() {
+    if (!DriveSync.clientId) {
+      openModal('modal-settings');
+      showToast('最初に Google Client ID を設定してください');
+      return;
+    }
+    try {
+      setSyncPill('認証中...', 'warn');
+      // iPad Safari のポップアップブロック回避のため、ユーザー操作直後に同期的に signIn を開始
+      if (!DriveSync.isSignedIn()) {
+        await DriveSync.signIn(true);
+      }
+
+      setSyncPill('同期中...', 'warn');
+      const data = await DriveSync.scanVault((msg) => setSyncPill(msg, 'warn'));
+      appState.masterBibRel = data.masterBibRel || '';
+      appState.allInkFiles = (data.folders && data.folders.ink) ? data.folders.ink : [];
+      appState.inkFolders = data.inkFolders || [];
+      appState.notesMeta = Core.parseNotesMeta(data.notesMetaText || '');
+
+      // PC版と同じ 2ファイル構成 (__reference.bib + my_library.bib) をマージ
+      const masterEntries = Core.parseBibTeX(data.masterBibText || '');
+      const myEntries = Core.parseBibTeX(data.myLibText || '');
+      const merged = Core.mergeLibraries(masterEntries, myEntries, data.folders || {});
+      appState.papers = merged.papers || [];
+      appState.paperMap = new Map(appState.papers.map(p => [p.key, p]));
+
+      setSyncPill(`同期済 (${appState.papers.length}文献 / ${appState.allInkFiles.length}ノート)`, 'ok');
+      renderNotesShelf();
+      renderPapersList();
+      refreshRefPaperPicker();
+      if (appState.activeDoc) renderStudioRefDrawer();
+      showToast(`Google Drive と同期しました（${appState.papers.length} 文献・${appState.allInkFiles.length} ノート）`);
+    } catch (err) {
+      console.error(err);
+      setSyncPill('同期エラー', '');
+      showToast('同期エラー: ' + err.message);
+    }
+  }
+
+  async function saveNotesMetaToDrive() {
+    const text = Core.serializeNotesMeta(appState.notesMeta);
+    await DriveSync.uploadFileByPath('notes_meta.json', text, 'application/json; charset=utf-8');
+  }
+
+  function renderNotesShelf() {
+    const side = document.getElementById('ipad-notes-sidebar');
+    const grid = document.getElementById('ipad-notes-grid');
+    const files = appState.allInkFiles || [];
+    const q = (document.getElementById('ipad-note-search').value || '').trim().toLowerCase();
+
+    let freeCnt = 0, paperCnt = 0, starCnt = 0, linkedCnt = 0;
+    for (const f of files) {
+      const isDed = Core.isPaperDedicatedNote(f.relPath);
+      const m = Core.getNoteMeta(appState.notesMeta, f.relPath);
+      if (isDed) paperCnt++; else freeCnt++;
+      if (m.starred) starCnt++;
+      if (m.refs.length > 0) linkedCnt++;
+    }
+
+    const tree = Core.buildNoteFolderTree(files, appState.inkFolders);
+    const renderTree = (nodes) => nodes.map(n => `
+      <div class="side-item ${appState.shelfScope === 'free' && appState.shelfFolder === n.path ? 'active' : ''}"
+           style="padding-left:${10 + n.depth * 14}px;"
+           onclick="selectShelfFolder(${jsAttr(n.path)})">
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📁 ${esc(n.name)}</span>
+        <span class="pill pill-gray">${n.totalCount}</span>
+      </div>
+      ${n.children.length ? renderTree(n.children) : ''}
+    `).join('');
+
+    side.innerHTML = `
+      <div class="side-sec">
+        <div class="side-sec-title"><span>ビュー</span></div>
+        <div class="side-item ${appState.shelfScope === 'all' && !appState.shelfFolder ? 'active' : ''}" onclick="selectShelfScope('all')"><span>📓 すべて</span><span class="pill pill-gray">${files.length}</span></div>
+        <div class="side-item ${appState.shelfScope === 'free' && !appState.shelfFolder ? 'active' : ''}" onclick="selectShelfScope('free')"><span>🗂 自由ノート</span><span class="pill pill-gray">${freeCnt}</span></div>
+        <div class="side-item ${appState.shelfScope === 'papers' ? 'active' : ''}" onclick="selectShelfScope('papers')"><span>📄 論文専用</span><span class="pill pill-gray">${paperCnt}</span></div>
+        <div class="side-item ${appState.shelfScope === 'starred' ? 'active' : ''}" onclick="selectShelfScope('starred')"><span>⭐ お気に入り</span><span class="pill pill-gray">${starCnt}</span></div>
+        <div class="side-item ${appState.shelfScope === 'linked' ? 'active' : ''}" onclick="selectShelfScope('linked')"><span>📎 参考文献あり</span><span class="pill pill-gray">${linkedCnt}</span></div>
+      </div>
+      <div class="side-sec">
+        <div class="side-sec-title"><span>階層フォルダ</span></div>
+        <div class="side-item ${appState.shelfScope === 'free' && appState.shelfFolder === '__ROOT__' ? 'active' : ''}" onclick="selectShelfFolder('__ROOT__')"><span>📁 (ルート直下)</span></div>
+        ${renderTree(tree)}
+      </div>
+    `;
+
+    const filtered = files.filter(f => {
+      const folder = Core.getNoteFolderPath(f.relPath);
+      const isDed = Core.isPaperDedicatedNote(f.relPath);
+      const m = Core.getNoteMeta(appState.notesMeta, f.relPath);
+      if (appState.shelfScope === 'free' && isDed) return false;
+      if (appState.shelfScope === 'papers' && !isDed) return false;
+      if (appState.shelfScope === 'starred' && !m.starred) return false;
+      if (appState.shelfScope === 'linked' && m.refs.length === 0) return false;
+      if (appState.shelfFolder === '__ROOT__' && folder !== '') return false;
+      if (appState.shelfFolder && appState.shelfFolder !== '__ROOT__' && folder !== appState.shelfFolder && !folder.startsWith(appState.shelfFolder + '/')) return false;
+      if (q) {
+        const hay = `${f.name} ${f.relPath} ${m.title} ${(m.tags || []).join(' ')} ${(m.refs || []).map(r => r.key).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+
+    if (!DriveSync.isSignedIn() && files.length === 0) {
+      grid.innerHTML = `<div class="empty-banner"><div style="font-size:36px; margin-bottom:10px;">☁️</div><div style="font-weight:700; margin-bottom:8px;">Google Drive に接続して開始</div><button class="btn btn-primary" onclick="syncDriveVault()">Google Drive に接続</button></div>`;
+      return;
+    }
+    if (filtered.length === 0) {
+      grid.innerHTML = `<div class="empty-banner">該当するノートがありません。「＋ 新規ノート」から作成できます。</div>`;
+      return;
+    }
+
+    grid.innerHTML = filtered.map(f => {
+      const m = Core.getNoteMeta(appState.notesMeta, f.relPath);
+      const folder = Core.getNoteFolderPath(f.relPath);
+      const isDed = Core.isPaperDedicatedNote(f.relPath);
+      const title = m.title || f.name.replace(/\.pdf$/i, '');
+      return `
+        <div class="note-card" onclick="openNoteInStudio(${jsAttr(f.relPath)})">
+          <div class="note-card-head">
+            <div class="note-title">${m.starred ? '★ ' : ''}${esc(title)}</div>
+            <span class="pill ${isDed ? 'pill-blue' : 'pill-cyan'}">${isDed ? '論文専用' : (folder || 'ルート')}</span>
+          </div>
+          <div style="font-size:11px; color:var(--muted);">${esc(f.name)}</div>
+          <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:2px;">
+            ${(m.refs || []).slice(0, 3).map(r => `<span class="pill pill-blue">📄 ${esc(r.key)}</span>`).join('')}
+            ${(m.tags || []).slice(0, 3).map(t => `<span class="pill pill-gray">#${esc(t)}</span>`).join('')}
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function selectShelfScope(s) { appState.shelfScope = s; appState.shelfFolder = ''; renderNotesShelf(); }
+  function selectShelfFolder(f) { appState.shelfScope = 'free'; appState.shelfFolder = f; renderNotesShelf(); }
+
+  function renderPapersList() {
+    const el = document.getElementById('ipad-papers-list');
+    const q = (document.getElementById('ipad-paper-search').value || '').trim().toLowerCase();
+    const st = document.getElementById('ipad-paper-status').value;
+
+    const list = (appState.papers || []).filter(p => {
+      if (st === '__important__') {
+        if (!p.important) return false;
+      } else if (st && p.readstatus !== st) {
+        return false;
+      }
+      if (q) {
+        const hay = `${p.key} ${p.title} ${p.author} ${p.year} ${p.venue || ''} ${(p.tags || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (!DriveSync.isSignedIn() && (appState.papers || []).length === 0) {
+      el.innerHTML = `<div class="empty-banner"><div style="margin-bottom:8px;">右上の「↻ 同期」で Google Drive から文献一覧を読み込みます。</div><button class="btn btn-primary" onclick="syncDriveVault()">Google Drive に接続</button></div>`;
+      return;
+    }
+
+    if (list.length === 0) {
+      el.innerHTML = `<div class="empty-banner">該当する文献がありません。</div>`;
+      return;
+    }
+
+    el.innerHTML = list.map(p => {
+      const backlinks = Core.getPaperHandwrittenBacklinks(p.key, appState.allInkFiles, appState.notesMeta, p.exists.ink ? p.files.ink : '');
+      const stMeta = (Core.STATUS_META && Core.STATUS_META[p.readstatus]) || Core.STATUS_META.unread;
+      return `
+        <div class="paper-card">
+          <div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">
+            <div style="font-weight:700; font-size:14px; line-height:1.35;">${p.important ? '⭐ ' : ''}${esc(p.title || p.key)}</div>
+            <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+              <span class="st-badge" style="color:${stMeta.color}; background:${stMeta.bg}; border-color:${stMeta.border};">${stMeta.icon} ${esc(stMeta.label)}</span>
+              <span class="pill pill-gray">${esc(p.key)}</span>
+            </div>
+          </div>
+          <div style="font-size:12px; color:var(--muted);">${esc(p.authorShort || Core.formatAuthorsShort(p.author))}${p.year ? ' (' + esc(p.year) + ')' : ''}${p.venue ? ' — ' + esc(p.venue) : ''}</div>
+          ${(p.tags && p.tags.length) ? `<div style="display:flex; flex-wrap:wrap; gap:4px;">${p.tags.slice(0, 6).map(t => `<span class="pill pill-gray">#${esc(t)}</span>`).join('')}</div>` : ''}
+          <div class="paper-actions">
+            ${p.exists.annot || p.exists.orig ? `<button class="btn btn-sm btn-primary" onclick="openPaperAnnotStudio(${jsAttr(p.key)})">🖍 ${p.exists.annot ? '書き込みPDFを開く' : '論文PDFに直接書く'}</button>` : ''}
+            <button class="btn btn-sm" onclick="openPaperDedicatedNote(${jsAttr(p.key)})">📓 専用ノートを開く/作成</button>
+          </div>
+          ${backlinks.length ? `
+            <div style="display:flex; flex-wrap:wrap; gap:5px; padding-top:4px; border-top:1px dashed var(--border);">
+              ${backlinks.map(n => `<button class="btn btn-xs" onclick="openNoteInStudio(${jsAttr(n.relPath)}, ${jsAttr(p.key)})">${n.isDedicated ? '📄[専用]' : '📓'} ${esc(n.title)}</button>`).join('')}
+            </div>` : ''}
+        </div>`;
+    }).join('');
+  }
+
+  function openNewNoteModal() {
+    if (!DriveSync.isSignedIn()) {
+      showToast('先に Google Drive に同期してください');
+      return;
+    }
+    const fSel = document.getElementById('new-note-folder');
+    const folders = Array.from(new Set(['', ...(appState.inkFolders || []).filter(d => d !== '_Papers' && !d.startsWith('_Papers/'))])).sort((a, b) => a.localeCompare(b, 'ja'));
+    fSel.innerHTML = folders.map(f => `<option value="${esc(f)}" ${f === appState.shelfFolder ? 'selected' : ''}>${f === '' ? '(ルート直下)' : f}</option>`).join('');
+    const rSel = document.getElementById('new-note-ref');
+    rSel.innerHTML = '<option value="">（なし / 後で追加）</option>' + (appState.papers || []).map(p => `<option value="${esc(p.key)}">${esc(p.key)} — ${esc((p.title || '').slice(0, 50))}</option>`).join('');
+    document.getElementById('new-note-title').value = '';
+    openModal('modal-new-note');
+  }
+
+  async function promptNewFolder() {
+    if (!DriveSync.isSignedIn()) { showToast('先に Google Drive に同期してください'); return; }
+    const name = prompt('作成する階層フォルダ名（例: 研究テーマA/理論導出）:');
+    if (!name || !name.trim()) return;
+    const clean = name.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    try {
+      setSyncPill('フォルダ作成中...', 'warn');
+      await DriveSync.ensureFolderPath('03_Handwritten_Notes/' + clean);
+      if (!appState.inkFolders.includes(clean)) appState.inkFolders.push(clean);
+      renderNotesShelf();
+      setSyncPill('同期済', 'ok');
+      showToast(`フォルダ「${clean}」を作成しました`);
+    } catch (err) { showToast('フォルダ作成エラー: ' + err.message); }
+  }
+
+  async function createNewNote() {
+    const rawTitle = document.getElementById('new-note-title').value.trim();
+    if (!rawTitle) { showToast('ノート名を入力してください'); return; }
+    const folder = document.getElementById('new-note-folder').value;
+    const tpl = document.getElementById('new-note-template').value;
+    const refKey = document.getElementById('new-note-ref').value;
+    const safeName = rawTitle.replace(/[\\/:*?"<>|]/g, '_');
+    const fname = safeName.toLowerCase().endsWith('.pdf') ? safeName : safeName + '.pdf';
+    const relPath = folder ? `03_Handwritten_Notes/${folder}/${fname}` : `03_Handwritten_Notes/${fname}`;
+
+    closeModal('modal-new-note');
+    try {
+      setSyncPill('ノート作成中...', 'warn');
+      ensureEngines();
+      const pdfBytes = await appState.mainEngine.createBlankPdf(tpl, 1);
+      await DriveSync.uploadFileByPath(relPath, pdfBytes, 'application/pdf');
+      Core.upsertNoteMeta(appState.notesMeta, relPath, { title: rawTitle, template: tpl });
+      if (refKey) Core.addNoteReference(appState.notesMeta, relPath, refKey, '', '');
+      await saveNotesMetaToDrive();
+
+      appState.allInkFiles.unshift({ name: fname, relPath, folder, size: pdfBytes.byteLength, mtime: Date.now() });
+      setSyncPill('同期済', 'ok');
+      await openNoteInStudio(relPath, refKey);
+    } catch (err) {
+      console.error(err);
+      showToast('ノート作成エラー: ' + err.message);
+    }
+  }
+
+  function ensureEngines() {
+    if (!appState.mainEngine) {
+      appState.mainEngine = new InkEngine.InkDocumentEngine(document.getElementById('main-ink-container'), {
+        onDirtyChange: (dirty) => {
+          const btn = document.getElementById('btn-save-studio');
+          btn.textContent = dirty ? '☁ Drive保存 *' : '☁ Drive保存';
+        },
+        onPageChange: (cur, total) => {
+          document.getElementById('studio-page-indicator').textContent = `${cur} / ${total}`;
+        }
+      });
+    }
+    if (!appState.refEngine) {
+      appState.refEngine = new InkEngine.InkDocumentEngine(document.getElementById('ref-pdf-container'));
+      appState.refEngine.setTool('pan');
+    }
+  }
+
+  async function openNoteInStudio(relPath, autoRefPaperKey) {
+    ensureEngines();
+    switchTab('studio');
+    const meta = Core.getNoteMeta(appState.notesMeta, relPath);
+    appState.activeDoc = { type: 'note', relPath, template: meta.template || 'grid', title: meta.title || relPath.split('/').pop() };
+    document.getElementById('studio-doc-title').textContent = '📓 ' + appState.activeDoc.title;
+    document.getElementById('btn-add-page').style.display = '';
+    try {
+      setSyncPill('PDF読込中...', 'warn');
+      const buf = await DriveSync.downloadArrayBufferByPath(relPath);
+      await appState.mainEngine.loadPdfBytes(buf, false);
+      setSyncPill('読込完了', 'ok');
+      renderStudioRefDrawer();
+      const firstRef = autoRefPaperKey || (meta.refs[0] && meta.refs[0].key) || '';
+      if (firstRef) {
+        document.getElementById('ref-paper-picker').value = firstRef;
+      }
+    } catch (err) {
+      showToast('ノート読込エラー: ' + err.message);
+    }
+  }
+
+  async function openPaperAnnotStudio(paperKey) {
+    const p = appState.paperMap.get(paperKey);
+    if (!p) return;
+    ensureEngines();
+    switchTab('studio');
+    const srcRel = p.exists.annot ? p.files.annot : p.files.orig;
+    const saveRel = p.exists.annot ? p.files.annot : `02_Annotated_PDFs/${p.key}_annotated.pdf`;
+    appState.activeDoc = { type: 'annot', relPath: saveRel, paperKey: p.key, title: p.title || p.key };
+    document.getElementById('studio-doc-title').textContent = '🖍 ' + p.key + ' (論文PDF書き込み)';
+    document.getElementById('btn-add-page').style.display = 'none';
+    try {
+      setSyncPill('論文PDF読込中...', 'warn');
+      const buf = await DriveSync.downloadArrayBufferByPath(srcRel);
+      await appState.mainEngine.loadPdfBytes(buf, false);
+      setSyncPill('読込完了', 'ok');
+      renderStudioRefDrawer();
+    } catch (err) { showToast('論文PDF読込エラー: ' + err.message); }
+  }
+
+  async function openPaperDedicatedNote(paperKey) {
+    const p = appState.paperMap.get(paperKey);
+    if (!p) return;
+    ensureEngines();
+    let relPath = p.exists.ink ? p.files.ink : Core.getDefaultPaperNoteRelPath(p.key);
+    if (!p.exists.ink) {
+      try {
+        setSyncPill('専用ノート生成中...', 'warn');
+        const pdfBytes = await appState.mainEngine.createBlankPdf('grid', 1);
+        await DriveSync.uploadFileByPath(relPath, pdfBytes, 'application/pdf');
+        Core.upsertNoteMeta(appState.notesMeta, relPath, { title: `${p.key} 論文ノート`, template: 'grid' });
+        Core.addNoteReference(appState.notesMeta, relPath, p.key, '', '');
+        await saveNotesMetaToDrive();
+        appState.allInkFiles.unshift({ name: relPath.split('/').pop(), relPath, folder: '_Papers', size: pdfBytes.byteLength, mtime: Date.now() });
+        p.exists.ink = true; p.files.ink = relPath;
+      } catch (err) { showToast('専用ノート作成エラー: ' + err.message); return; }
+    }
+    await openNoteInStudio(relPath, p.key);
+    if (p.exists.annot || p.exists.orig) {
+      document.getElementById('pane-ref-pdf').classList.remove('hidden');
+      await loadReferencePaperPdf(p.key);
+    }
+  }
+
+  async function saveStudioPdf() {
+    if (!appState.activeDoc || !appState.mainEngine) return;
+    try {
+      setSyncPill('Driveへ保存中...', 'warn');
+      const pdfBytes = await appState.mainEngine.exportFlattenedPdfBytes();
+      await DriveSync.uploadFileByPath(appState.activeDoc.relPath, pdfBytes, 'application/pdf');
+      if (appState.activeDoc.type === 'annot' && appState.activeDoc.paperKey) {
+        const p = appState.paperMap.get(appState.activeDoc.paperKey);
+        if (p) { p.exists.annot = true; p.files.annot = appState.activeDoc.relPath; }
+      }
+      await appState.mainEngine.loadPdfBytes(pdfBytes, true);
+      setSyncPill('Drive保存完了', 'ok');
+      showToast('Google Drive に保存しました: ' + appState.activeDoc.relPath);
+    } catch (err) {
+      console.error(err);
+      setSyncPill('保存エラー', '');
+      showToast('保存エラー: ' + err.message);
+    }
+  }
+
+  function setInkTool(t) {
+    ensureEngines();
+    appState.mainEngine.setTool(t);
+    ['pen', 'highlighter', 'eraser', 'pan'].forEach(id => {
+      document.getElementById('t-' + id).classList.toggle('active', id === t);
+    });
+  }
+  function pickColor(hex, btn) {
+    ensureEngines();
+    appState.mainEngine.setColor(hex);
+    document.querySelectorAll('#color-palette .color-dot').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+  }
+  function setInkWidth(w) { ensureEngines(); appState.mainEngine.setWidth(Number(w)); }
+  function togglePencilOnly() {
+    ensureEngines();
+    const next = !appState.mainEngine.pencilOnly;
+    appState.mainEngine.setPencilOnly(next);
+    document.getElementById('btn-pencil-only').textContent = '✏️ Pencil専用: ' + (next ? 'ON' : 'OFF');
+  }
+  function undoInk() { if (appState.mainEngine) appState.mainEngine.undo(); }
+  function redoInk() { if (appState.mainEngine) appState.mainEngine.redo(); }
+  function zoomStudio(delta) { if (appState.mainEngine) appState.mainEngine.setScale(appState.mainEngine.scale + delta); }
+  async function addStudioPage() {
+    if (!appState.mainEngine || !appState.activeDoc) return;
+    await appState.mainEngine.addBlankPage(appState.activeDoc.template || 'grid');
+    showToast('ページを追加しました（Drive保存で確定）');
+  }
+
+  function toggleRefSplit() {
+    document.getElementById('pane-ref-pdf').classList.toggle('hidden');
+  }
+  function toggleRefDrawer() {
+    const el = document.getElementById('studio-ref-drawer');
+    el.classList.toggle('hidden');
+    if (!el.classList.contains('hidden')) renderStudioRefDrawer();
+  }
+
+  function refreshRefPaperPicker() {
+    const sel = document.getElementById('ref-paper-picker');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- 参照論文を選択 --</option>' + (appState.papers || [])
+      .filter(p => p.exists.annot || p.exists.orig)
+      .map(p => `<option value="${esc(p.key)}">${esc(p.key)} — ${esc((p.title || '').slice(0, 45))}</option>`)
+      .join('');
+  }
+
+  async function loadReferencePaperPdf(paperKey) {
+    if (!paperKey) return;
+    const p = appState.paperMap.get(paperKey);
+    if (!p) return;
+    const rel = p.exists.annot ? p.files.annot : p.files.orig;
+    if (!rel) { showToast('この論文には PDF が登録されていません'); return; }
+    ensureEngines();
+    document.getElementById('ref-pane-title').textContent = '📄 ' + p.key;
+    try {
+      const buf = await DriveSync.downloadArrayBufferByPath(rel);
+      await appState.refEngine.loadPdfBytes(buf, false);
+    } catch (err) { showToast('参照PDF読込エラー: ' + err.message); }
+  }
+
+  function renderStudioRefDrawer() {
+    const el = document.getElementById('studio-ref-drawer');
+    if (!appState.activeDoc || appState.activeDoc.type !== 'note') {
+      el.innerHTML = '<div style="font-size:12px; color:var(--muted);">手書きノートを開いているときに、ノート情報・フォルダ移動・参考文献の紐づけを行えます。</div>';
+      return;
+    }
+    const rel = appState.activeDoc.relPath;
+    const meta = Core.getNoteMeta(appState.notesMeta, rel);
+    const curFolder = Core.getNoteFolderPath(rel);
+    const isDed = Core.isPaperDedicatedNote(rel);
+    const allFolders = Array.from(new Set([
+      '',
+      ...(appState.inkFolders || []).filter(d => d !== '_Papers' && !d.startsWith('_Papers/')),
+      ...(isDed ? ['_Papers'] : [])
+    ])).sort((a, b) => a.localeCompare(b, 'ja'));
+
+    const linked = new Set((meta.refs || []).map(r => r.key.toLowerCase()));
+    const opts = (appState.papers || []).filter(p => !linked.has(p.key.toLowerCase()))
+      .map(p => `<option value="${esc(p.key)}">${esc(p.key)} — ${esc((p.title || '').slice(0, 40))}</option>`).join('');
+
+    el.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>📓 ノート詳細</strong>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-xs ${meta.starred ? 'btn-primary' : ''}" onclick="toggleStudioStar()">${meta.starred ? '★ お気に入り' : '☆ お気に入り'}</button>
+          <button class="btn btn-xs" onclick="toggleRefDrawer()">✕</button>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <div style="font-size:11px; color:var(--muted); word-break:break-all;">${esc(rel)}</div>
+        <div style="display:flex; gap:6px;">
+          <select class="select-input" id="drawer-move-folder" style="flex:1; padding:5px 8px; font-size:12px;">
+            ${allFolders.map(d => `<option value="${esc(d)}" ${d === curFolder ? 'selected' : ''}>${d === '' ? '(ルート直下)' : d}</option>`).join('')}
+          </select>
+          <button class="btn btn-xs" onclick="moveStudioNote()">移動</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:4px;">
+          ${(meta.tags || []).map(t => `<span class="pill pill-gray">#${esc(t)} <a href="javascript:void(0)" onclick="removeStudioTag(${jsAttr(t)})" style="text-decoration:none; color:inherit;">×</a></span>`).join('')}
+        </div>
+        <div style="display:flex; gap:6px;">
+          <input type="text" class="text-input" id="drawer-tag-inp" placeholder="タグ追加 (例: 理論/DSMC)" style="flex:1; padding:5px 8px; font-size:12px;">
+          <button class="btn btn-xs" onclick="addStudioTag()">追加</button>
+        </div>
+      </div>
+
+      <div class="drawer-sec">
+        <strong>📚 紐づけ参考文献 (${meta.refs.length})</strong>
+        ${meta.refs.length === 0 ? '<div style="font-size:12px; color:var(--muted);">まだ紐づけられていません</div>' : meta.refs.map(r => {
+          const p = appState.paperMap.get(r.key);
+          return `
+            <div class="ref-item">
+              <div style="font-weight:700; font-size:12px; color:var(--accent);">📄 ${esc(r.key)}${r.pages.length ? ' p.' + r.pages.join(',') : ''}</div>
+              <div style="font-size:12px;">${esc(p ? p.title : '(未登録)')}</div>
+              ${r.note ? `<div style="font-size:11px; color:var(--muted);">💬 ${esc(r.note)}</div>` : ''}
+              <div style="display:flex; gap:4px; margin-top:4px;">
+                ${p && (p.exists.annot || p.exists.orig) ? `<button class="btn btn-xs btn-primary" onclick="openRefInLeftPane(${jsAttr(p.key)})">◫ 左ペインで開く</button>` : ''}
+                <button class="btn btn-xs" onclick="removeStudioRef(${jsAttr(r.key)})">解除</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+
+      <div class="drawer-sec">
+        <div style="font-size:11px; font-weight:700; color:var(--muted);">参考文献を追加</div>
+        <select class="select-input" id="drawer-ref-sel"><option value="">-- 文献を選択 --</option>${opts}</select>
+        <div style="display:flex; gap:6px;">
+          <input type="number" min="1" class="text-input" id="drawer-ref-page" placeholder="p." style="width:68px;">
+          <input type="text" class="text-input" id="drawer-ref-note" placeholder="メモ" style="flex:1;">
+        </div>
+        <button class="btn btn-sm btn-primary" onclick="addStudioRef()">＋ 紐づけして保存</button>
+      </div>
+    `;
+  }
+
+  async function toggleStudioStar() {
+    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    const rel = appState.activeDoc.relPath;
+    const cur = Core.getNoteMeta(appState.notesMeta, rel);
+    Core.upsertNoteMeta(appState.notesMeta, rel, { starred: !cur.starred });
+    renderStudioRefDrawer();
+    await saveNotesMetaToDrive();
+  }
+
+  async function addStudioTag() {
+    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    const inp = document.getElementById('drawer-tag-inp');
+    if (!inp || !inp.value.trim()) return;
+    const rel = appState.activeDoc.relPath;
+    const cur = Core.getNoteMeta(appState.notesMeta, rel);
+    const next = Array.from(new Set([...(cur.tags || []), ...Core.parseTagList(inp.value)]));
+    Core.upsertNoteMeta(appState.notesMeta, rel, { tags: next });
+    renderStudioRefDrawer();
+    await saveNotesMetaToDrive();
+  }
+
+  async function removeStudioTag(tag) {
+    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    const rel = appState.activeDoc.relPath;
+    const cur = Core.getNoteMeta(appState.notesMeta, rel);
+    Core.upsertNoteMeta(appState.notesMeta, rel, { tags: (cur.tags || []).filter(t => t !== tag) });
+    renderStudioRefDrawer();
+    await saveNotesMetaToDrive();
+  }
+
+  async function moveStudioNote() {
+    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    const sel = document.getElementById('drawer-move-folder');
+    if (!sel) return;
+    const oldRel = appState.activeDoc.relPath;
+    const dstSub = sel.value;
+    try {
+      setSyncPill('ノート移動中...', 'warn');
+      const res = await DriveSync.moveFileByPath(oldRel, dstSub, '');
+      if (res.newPath && res.newPath !== oldRel) {
+        Core.moveNoteMetaPath(appState.notesMeta, oldRel, res.newPath);
+        await saveNotesMetaToDrive();
+        appState.activeDoc.relPath = res.newPath;
+        const item = appState.allInkFiles.find(f => f.relPath === oldRel);
+        if (item) { item.relPath = res.newPath; item.folder = dstSub; }
+      }
+      renderStudioRefDrawer();
+      setSyncPill('同期済', 'ok');
+      showToast('ノートを移動しました');
+    } catch (err) { showToast('移動エラー: ' + err.message); }
+  }
+
+  async function openRefInLeftPane(paperKey) {
+    document.getElementById('pane-ref-pdf').classList.remove('hidden');
+    document.getElementById('ref-paper-picker').value = paperKey;
+    await loadReferencePaperPdf(paperKey);
+  }
+
+  async function addStudioRef() {
+    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    const key = document.getElementById('drawer-ref-sel').value;
+    if (!key) return;
+    const pg = document.getElementById('drawer-ref-page').value;
+    const nt = document.getElementById('drawer-ref-note').value;
+    Core.addNoteReference(appState.notesMeta, appState.activeDoc.relPath, key, pg, nt);
+    renderStudioRefDrawer();
+    await saveNotesMetaToDrive();
+    showToast('参考文献を紐づけました');
+  }
+
+  async function removeStudioRef(paperKey) {
+    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    Core.removeNoteReference(appState.notesMeta, appState.activeDoc.relPath, paperKey);
+    renderStudioRefDrawer();
+    await saveNotesMetaToDrive();
+    showToast('参考文献の紐づけを解除しました');
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    renderNotesShelf();
+  });
+</script>
+</body>
+</html>

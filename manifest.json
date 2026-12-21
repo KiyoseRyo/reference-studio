@@ -1,0 +1,9 @@
+{
+  "name": "ReferenceStudio iPad",
+  "short_name": "RefStudio",
+  "start_url": "./ipad.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#1e293b",
+  "orientation": "any"
+}
