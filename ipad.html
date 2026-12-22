@@ -2,12 +2,12 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v3.2</title>
+  <title>ReferenceStudio iPad v3.3</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -20,6 +20,7 @@
       margin: 0; padding: 0; height: 100%; overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
       background: var(--dark); color: var(--text);
+      touch-action: none;
     }
     .app-shell {
       display: flex; flex-direction: column;
@@ -33,6 +34,7 @@
       background: var(--dark); color: #fff;
       padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px));
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+      touch-action: none;
     }
     .brand { font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
     .nav-tabs { display: flex; gap: 4px; background: rgba(255,255,255,0.1); padding: 3px; border-radius: 10px; }
@@ -104,6 +106,7 @@
       display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
       position: relative; z-index: 35;
+      touch-action: none;
     }
     .gn-capsule {
       display: inline-flex; align-items: center; gap: 2px;
@@ -220,11 +223,19 @@
     .pane-head {
       background: #f8fafc; border-bottom: 1px solid var(--border); padding: 6px 10px;
       display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700;
+      touch-action: none;
     }
     .canvas-scroll {
+      position: relative;
       flex: 1; overflow: auto; -webkit-overflow-scrolling: touch;
-      padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px;
+      padding: 16px; display: block;
       background: #cbd5e1;
+      touch-action: pan-x pan-y;
+    }
+    .ink-stage {
+      display: flex; flex-direction: column; align-items: center; gap: 16px;
+      width: max-content; min-width: 100%; margin: 0 auto;
+      transform-origin: 0 0;
     }
     .ink-page-wrap {
       position: relative; background: #fff;
@@ -235,6 +246,31 @@
     .ink-pdf-canvas { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
     .ink-svg { position: absolute; left: 0; top: 0; z-index: 15; pointer-events: none; overflow: visible; }
     .live-svg { position: absolute; left: 0; top: 0; z-index: 20; overflow: visible; }
+    .shape-guide-svg {
+      position: absolute; left: 0; top: 0;
+      z-index: 22; pointer-events: none; overflow: visible;
+    }
+    .shape-snap-badge {
+      position: absolute; left: 0; top: 0; z-index: 32;
+      display: none; pointer-events: none;
+      background: rgba(15, 23, 42, 0.9); color: #38bdf8;
+      font-size: 11px; font-weight: 700; padding: 3px 8px;
+      border-radius: 999px; border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      white-space: nowrap; will-change: transform;
+    }
+    .gesture-hud {
+      position: fixed; top: calc(104px + env(safe-area-inset-top, 0px)); left: 50%;
+      transform: translateX(-50%) translateY(-6px);
+      background: rgba(15, 23, 42, 0.9); color: #fff;
+      padding: 6px 14px; border-radius: 999px;
+      font-size: 13px; font-weight: 700; pointer-events: none;
+      opacity: 0; transition: opacity 0.16s, transform 0.16s;
+      z-index: 1500;
+    }
+    .gesture-hud.show {
+      opacity: 1; transform: translateX(-50%) translateY(0);
+    }
     .svg-hl-layer, .live-hl-layer {
       mix-blend-mode: multiply;
       opacity: 0.34;
@@ -300,7 +336,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v3.2</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v3.3</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -380,7 +416,6 @@
 
         <button class="gn-icon-btn" id="btn-undo" onclick="undoInk()" title="元に戻す" disabled>↶</button>
         <button class="gn-icon-btn" id="btn-redo" onclick="redoInk()" title="やり直す" disabled>↷</button>
-        <button class="gn-icon-btn" id="btn-pencil-only" onclick="togglePencilOnly()" title="Apple Pencil専用描画">✏️ Pencil: OFF</button>
         <button class="gn-icon-btn" onclick="zoomStudio(-0.15)" title="縮小">－</button>
         <button class="gn-icon-btn" onclick="zoomStudio(0.15)" title="拡大">＋</button>
         <button class="gn-icon-btn" id="btn-add-page" onclick="addStudioPage()" title="ページ追加">＋頁</button>
@@ -480,6 +515,7 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="gesture-hud" id="gesture-hud"></div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -487,7 +523,7 @@
 <script src="./config.js"></script>
 <script src="./core.js"></script>
 <script src="./drive_sync.js"></script>
-<script src="./ink_engine.js?v=3.2"></script>
+<script src="./ink_engine.js?v=3.3"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
@@ -517,8 +553,7 @@
       widthIdx: 1,
       min: 4, max: 60, step: 1,
       mode: 'stroke' // 'stroke' | 'partial'
-    },
-    pencilOnly: false
+    }
   };
 
   const COLOR_SWATCHES = {
@@ -564,7 +599,6 @@
           d.mode = saved[k].mode;
         }
       });
-      if (typeof saved.pencilOnly === 'boolean') base.pencilOnly = saved.pencilOnly;
     } catch (_) {}
     return base;
   }
@@ -608,10 +642,7 @@
     e.setHighlighterWidth(toolPrefs.highlighter.widths[toolPrefs.highlighter.widthIdx]);
     e.setEraserWidth(toolPrefs.eraser.widths[toolPrefs.eraser.widthIdx]);
     e.setEraserMode(toolPrefs.eraser.mode);
-    e.setPencilOnly(toolPrefs.pencilOnly);
     e.setTool(activeTool);
-    document.getElementById('btn-pencil-only').textContent = '✏️ Pencil: ' + (toolPrefs.pencilOnly ? 'ON' : 'OFF');
-    document.getElementById('btn-pencil-only').classList.toggle('on', toolPrefs.pencilOnly);
   }
 
   function renderToolOptionsUI() {
@@ -1180,9 +1211,37 @@
     }
   }
 
+  let gestureHudTimer = null;
+  function showGestureHud(msg) {
+    const el = document.getElementById('gesture-hud');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(gestureHudTimer);
+    gestureHudTimer = setTimeout(() => el.classList.remove('show'), 750);
+  }
+
+  function bindGlobalZoomGuard() {
+    const block = (e) => e.preventDefault();
+    document.addEventListener('gesturestart', block, { passive: false });
+    document.addEventListener('gesturechange', block, { passive: false });
+    document.addEventListener('gestureend', block, { passive: false });
+    document.querySelectorAll('.topbar, .studio-toolbar, .pane-head').forEach(el => {
+      el.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches.length >= 2) e.preventDefault();
+      }, { passive: false });
+    });
+    window.addEventListener('wheel', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.target.closest('.canvas-scroll')) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+  }
+
   function ensureEngines() {
     if (!appState.mainEngine) {
       appState.mainEngine = new InkEngine.InkDocumentEngine(document.getElementById('main-ink-container'), {
+        enableUndoGesture: true,
         onDirtyChange: (dirty) => {
           const btn = document.getElementById('btn-save-studio');
           btn.textContent = dirty ? '☁ Drive保存 *' : '☁ Drive保存';
@@ -1193,13 +1252,19 @@
         onHistoryChange: (canUndo, canRedo) => {
           document.getElementById('btn-undo').disabled = !canUndo;
           document.getElementById('btn-redo').disabled = !canRedo;
-        }
+        },
+        onGestureFeedback: (kind) => {
+          showGestureHud(kind === 'undo' ? '↶ 元に戻す' : '↷ やり直す');
+        },
+        onRestoreWarning: (msg) => showToast(msg)
       });
       applyPrefsToEngine();
     }
     if (!appState.refEngine) {
-      appState.refEngine = new InkEngine.InkDocumentEngine(document.getElementById('ref-pdf-container'));
-      appState.refEngine.setTool('pan');
+      appState.refEngine = new InkEngine.InkDocumentEngine(document.getElementById('ref-pdf-container'), {
+        readOnly: true,
+        enableUndoGesture: false
+      });
     }
   }
 
@@ -1236,7 +1301,12 @@
     try {
       setSyncPill('論文PDF読込中...', 'warn');
       const buf = await DriveSync.downloadArrayBufferByPath(srcRel);
-      await appState.mainEngine.loadPdfBytes(buf, false);
+      await appState.mainEngine.loadPdfBytes(buf, false, {
+        hasExternalCleanBase: Boolean(p.exists.orig),
+        getFallbackCleanPdfBytes: p.exists.orig
+          ? async () => await DriveSync.downloadArrayBufferByPath(p.files.orig)
+          : null
+      });
       setSyncPill('読込完了', 'ok');
       renderStudioRefDrawer();
     } catch (err) { showToast('論文PDF読込エラー: ' + err.message); }
@@ -1276,7 +1346,7 @@
         const p = appState.paperMap.get(appState.activeDoc.paperKey);
         if (p) { p.exists.annot = true; p.files.annot = appState.activeDoc.relPath; }
       }
-      await appState.mainEngine.loadPdfBytes(pdfBytes, true);
+      appState.mainEngine.markDirty(false);
       setSyncPill('Drive保存完了', 'ok');
       showToast('Google Drive に保存しました: ' + appState.activeDoc.relPath);
     } catch (err) {
@@ -1307,15 +1377,6 @@
     renderToolOptionsUI();
   }
 
-  function togglePencilOnly() {
-    ensureEngines();
-    toolPrefs.pencilOnly = !toolPrefs.pencilOnly;
-    saveToolPrefs();
-    appState.mainEngine.setPencilOnly(toolPrefs.pencilOnly);
-    const btn = document.getElementById('btn-pencil-only');
-    btn.textContent = '✏️ Pencil: ' + (toolPrefs.pencilOnly ? 'ON' : 'OFF');
-    btn.classList.toggle('on', toolPrefs.pencilOnly);
-  }
   function undoInk() { if (appState.mainEngine) appState.mainEngine.undo(); }
   function redoInk() { if (appState.mainEngine) appState.mainEngine.redo(); }
   function zoomStudio(delta) { if (appState.mainEngine) appState.mainEngine.setScale(appState.mainEngine.scale + delta); }
@@ -1509,10 +1570,9 @@
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    bindGlobalZoomGuard();
     renderNotesShelf();
     renderToolOptionsUI();
-    document.getElementById('btn-pencil-only').textContent = '✏️ Pencil: ' + (toolPrefs.pencilOnly ? 'ON' : 'OFF');
-    document.getElementById('btn-pencil-only').classList.toggle('on', toolPrefs.pencilOnly);
   });
 </script>
 </body>
