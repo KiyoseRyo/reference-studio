@@ -121,6 +121,60 @@
       -webkit-overflow-scrolling: touch; scrollbar-width: none;
     }
     .gn-header-row.tools-row::-webkit-scrollbar { display: none; }
+    .gn-tabs-row {
+      display: flex; align-items: center; gap: 5px;
+      min-height: 30px; width: 100%;
+      overflow-x: auto; flex-wrap: nowrap;
+      -webkit-overflow-scrolling: touch; scrollbar-width: none;
+      touch-action: pan-x;
+      padding: 2px 0;
+    }
+    .gn-tabs-row::-webkit-scrollbar { display: none; }
+    .gn-tabs-empty {
+      font-size: 11px; color: var(--muted); padding: 0 6px; white-space: nowrap;
+    }
+    .gn-doc-tab {
+      display: inline-flex; align-items: center;
+      max-width: 220px; height: 28px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(255, 255, 255, 0.65);
+      color: #334155;
+      flex-shrink: 0;
+      overflow: hidden;
+      transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
+    }
+    .gn-doc-tab.is-annot {
+      background: rgba(239, 246, 255, 0.72);
+    }
+    .gn-doc-tab.active {
+      background: #ffffff;
+      color: var(--accent);
+      border-color: #93c5fd;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+    }
+    .gn-doc-tab-main {
+      display: inline-flex; align-items: center; gap: 5px;
+      min-width: 0; flex: 1; height: 100%;
+      border: none; background: transparent; color: inherit;
+      font-size: 12px; font-weight: 600;
+      padding: 0 4px 0 9px; cursor: pointer;
+    }
+    .gn-doc-tab-label {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .gn-doc-tab-dirty {
+      width: 6px; height: 6px; border-radius: 999px;
+      background: #f59e0b; flex-shrink: 0; display: none;
+    }
+    .gn-doc-tab.dirty .gn-doc-tab-dirty { display: inline-block; }
+    .gn-doc-tab-close {
+      border: none; background: transparent; color: #64748b;
+      width: 22px; height: 22px; margin-right: 3px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; line-height: 1; padding: 0; cursor: pointer; flex-shrink: 0;
+    }
+    .gn-doc-tab-close:hover { background: rgba(15, 23, 42, 0.08); color: #0f172a; }
     .gn-row-group {
       display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
     }
@@ -349,7 +403,7 @@
       white-space: nowrap; will-change: transform;
     }
     .gesture-hud {
-      position: fixed; top: calc(104px + env(safe-area-inset-top, 0px)); left: 50%;
+      position: fixed; top: calc(140px + env(safe-area-inset-top, 0px)); left: 50%;
       transform: translateX(-50%) translateY(-6px);
       background: rgba(15, 23, 42, 0.9); color: #fff;
       padding: 6px 14px; border-radius: 999px;
@@ -543,7 +597,10 @@
           </div>
         </div>
 
-        <!-- 2段目: Undo/Redo + アイコン中心ツール（テキスト・投げ縄・ペン・蛍光ペン・消しゴム）+ 太さ・色 -->
+        <!-- 2段目: 開いているタブ一覧（手書きノート・文献 PDF 両対応） -->
+        <div class="gn-tabs-row" id="studio-open-tabs" role="tablist" aria-label="開いているタブ"></div>
+
+        <!-- 3段目: Undo/Redo + アイコン中心ツール（テキスト・ペン・蛍光ペン・消しゴム・投げ縄）+ 太さ・色 -->
         <div class="gn-header-row tools-row">
           <div class="gn-row-group">
             <button class="gn-icon-btn" id="btn-undo" onclick="undoInk()" title="元に戻す" aria-label="元に戻す" disabled>
@@ -560,9 +617,6 @@
             <button class="gn-tool-btn" id="t-text" onclick="setInkTool('text')" title="PDFテキスト選択" aria-label="PDFテキスト選択">
               <svg viewBox="0 0 24 24"><path d="M7 4h10"/><path d="M7 20h10"/><path d="M12 4v16"/></svg>
             </button>
-            <button class="gn-tool-btn" id="t-lasso" onclick="setInkTool('lasso')" title="投げ縄" aria-label="投げ縄">
-              <svg viewBox="0 0 24 24"><ellipse cx="12" cy="9.5" rx="7.5" ry="5.5" stroke-dasharray="3 2.2"/><circle cx="8.5" cy="15.2" r="1.6" fill="currentColor" stroke="none"/><path d="M8.5 16.8c0 2.2 1.8 3.7 4 3.7 1.8 0 3.2-1 3.7-2.4"/></svg>
-            </button>
             <button class="gn-tool-btn active" id="t-pen" onclick="setInkTool('pen')" title="ペン" aria-label="ペン">
               <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg>
             </button>
@@ -571,6 +625,9 @@
             </button>
             <button class="gn-tool-btn" id="t-eraser" onclick="setInkTool('eraser')" title="消しゴム（ストローク消去）" aria-label="消しゴム">
               <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20"/><path d="M6.5 10.5l7 7"/></svg>
+            </button>
+            <button class="gn-tool-btn" id="t-lasso" onclick="setInkTool('lasso')" title="投げ縄" aria-label="投げ縄">
+              <svg viewBox="0 0 24 24"><ellipse cx="12" cy="9.5" rx="7.5" ry="5.5" stroke-dasharray="3 2.2"/><circle cx="8.5" cy="15.2" r="1.6" fill="currentColor" stroke="none"/><path d="M8.5 16.8c0 2.2 1.8 3.7 4 3.7 1.8 0 3.2-1 3.7-2.4"/></svg>
             </button>
           </div>
 
@@ -1059,6 +1116,8 @@
     shelfScope: 'all',
     shelfFolder: '',
     activeDoc: null,
+    openTabs: [],       // [{ key, type: 'note'|'annot', relPath, paperKey?, template?, title, tooltip?, autoRefPaperKey?, dirty }]
+    activeTabKey: '',
     mainEngine: null,
     refEngine: null
   };
@@ -1113,6 +1172,7 @@
     }
     if (name === 'notes') renderNotesShelf();
     if (name === 'papers') renderPapersList();
+    if (name === 'studio') renderStudioTabs();
   }
 
   async function saveSettingsAndConnect() {
@@ -1161,6 +1221,7 @@
       renderPapersList();
       refreshRefPaperPicker();
       if (appState.activeDoc) renderStudioRefDrawer();
+      renderStudioTabs();
       showToast(`Google Drive と同期しました（${appState.papers.length} 文献・${appState.allInkFiles.length} ノート）`);
     } catch (err) {
       console.error(err);
@@ -1400,6 +1461,140 @@
     }, { passive: false });
   }
 
+  let openRequestSeq = 0;
+
+  function getActiveTab() {
+    return appState.openTabs.find(t => t.key === appState.activeTabKey) || null;
+  }
+
+  function renderStudioTabs() {
+    const bar = document.getElementById('studio-open-tabs');
+    if (!bar) return;
+    if (appState.openTabs.length === 0) {
+      bar.innerHTML = '<span class="gn-tabs-empty">開いているタブはありません（ノート棚・文献から開く）</span>';
+      return;
+    }
+    bar.innerHTML = appState.openTabs.map(t => {
+      const isAct = t.key === appState.activeTabKey;
+      const icon = t.type === 'annot' ? '🖍' : '📓';
+      const tip = t.tooltip || t.title;
+      const cls = ['gn-doc-tab', t.type === 'annot' ? 'is-annot' : '', isAct ? 'active' : '', t.dirty ? 'dirty' : '']
+        .filter(Boolean).join(' ');
+      return `
+        <div class="${cls}" role="presentation">
+          <button type="button" class="gn-doc-tab-main" role="tab" aria-selected="${isAct}" title="${esc(tip)}" onclick="activateStudioTab(${jsAttr(t.key)})">
+            <span aria-hidden="true">${icon}</span>
+            <span class="gn-doc-tab-label">${esc(t.title)}</span>
+            <span class="gn-doc-tab-dirty" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="gn-doc-tab-close" title="タブを閉じる" aria-label="${esc(t.title)} を閉じる" onclick="closeStudioTab(${jsAttr(t.key)}, event)">×</button>
+        </div>`;
+    }).join('');
+    const activeEl = bar.querySelector('.gn-doc-tab.active');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      try { activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+    }
+  }
+
+  function upsertOpenTab(entry) {
+    const existing = appState.openTabs.find(t => t.key === entry.key);
+    if (existing) {
+      Object.assign(existing, entry, { dirty: false });
+      appState.activeTabKey = existing.key;
+    } else {
+      appState.openTabs.push({ ...entry, dirty: false });
+      appState.activeTabKey = entry.key;
+    }
+    renderStudioTabs();
+  }
+
+  function confirmLeaveActiveTabIfDirty(nextTabKey) {
+    const cur = getActiveTab();
+    if (!cur || !cur.dirty || cur.key === nextTabKey) return true;
+    return confirm(`「${cur.title}」に未保存の変更があります。保存せずに切り替えますか？`);
+  }
+
+  function resetStudioEmptyState() {
+    appState.activeDoc = null;
+    appState.activeTabKey = '';
+    if (appState.mainEngine) {
+      appState.mainEngine._renderToken++;
+      appState.mainEngine.clearLasso();
+      appState.mainEngine.strokesByPage.clear();
+      appState.mainEngine.textHighlightsByPage.clear();
+      appState.mainEngine.undoStack = [];
+      appState.mainEngine.redoStack = [];
+      appState.mainEngine.basePdfBytes = null;
+      appState.mainEngine.pdfDoc = null;
+      appState.mainEngine.pageCount = 0;
+      appState.mainEngine.pageSizes = [];
+      appState.mainEngine.pageViews.clear();
+      appState.mainEngine.stage = null;
+      appState.mainEngine.markDirty(false);
+      appState.mainEngine._notifyHistory();
+    }
+    const titleEl = document.getElementById('studio-doc-title');
+    if (titleEl) titleEl.textContent = 'ノート未選択';
+    const pgEl = document.getElementById('studio-page-indicator');
+    if (pgEl) pgEl.textContent = '0 / 0';
+    const addBtn = document.getElementById('btn-add-page');
+    if (addBtn) addBtn.style.display = '';
+    const saveBtn = document.getElementById('btn-save-studio');
+    if (saveBtn) {
+      saveBtn.classList.remove('dirty');
+      saveBtn.title = 'Google Drive へ保存';
+    }
+    const undoBtn = document.getElementById('btn-undo');
+    if (undoBtn) undoBtn.disabled = true;
+    const redoBtn = document.getElementById('btn-redo');
+    if (redoBtn) redoBtn.disabled = true;
+    const lb = document.getElementById('lasso-action-bar');
+    if (lb) lb.classList.remove('show');
+    const tb = document.getElementById('text-selection-bar');
+    if (tb) tb.classList.remove('show');
+    const mainEl = document.getElementById('main-ink-container');
+    if (mainEl) mainEl.innerHTML = '<div class="empty-banner">ノート棚または文献タブから開いてください</div>';
+    renderStudioRefDrawer();
+    renderStudioTabs();
+  }
+
+  async function activateStudioTab(tabKey, opts = {}) {
+    const tab = appState.openTabs.find(t => t.key === tabKey);
+    if (!tab) return false;
+    if (tab.key === appState.activeTabKey && appState.activeDoc) {
+      switchTab('studio');
+      return true;
+    }
+    if (tab.type === 'annot') {
+      return await openPaperAnnotStudio(tab.paperKey, opts);
+    }
+    return await openNoteInStudio(tab.relPath, tab.autoRefPaperKey, opts);
+  }
+
+  async function closeStudioTab(tabKey, ev) {
+    if (ev) ev.stopPropagation();
+    const idx = appState.openTabs.findIndex(t => t.key === tabKey);
+    if (idx < 0) return;
+    const tab = appState.openTabs[idx];
+    const isAct = tab.key === appState.activeTabKey;
+    if (isAct && tab.dirty && !confirm(`「${tab.title}」に未保存の変更があります。閉じますか？`)) {
+      return;
+    }
+    appState.openTabs.splice(idx, 1);
+    if (!isAct) {
+      renderStudioTabs();
+      return;
+    }
+    const next = appState.openTabs[Math.min(idx, appState.openTabs.length - 1)];
+    if (next) {
+      appState.activeTabKey = '';
+      const ok = await activateStudioTab(next.key, { skipDirtyConfirm: true });
+      if (!ok) resetStudioEmptyState();
+    } else {
+      resetStudioEmptyState();
+    }
+  }
+
   function ensureEngines() {
     if (!appState.mainEngine) {
       appState.mainEngine = new InkEngine.InkDocumentEngine(document.getElementById('main-ink-container'), {
@@ -1409,6 +1604,11 @@
           if (btn) {
             btn.classList.toggle('dirty', Boolean(dirty));
             btn.title = dirty ? '未保存の変更あり — Google Drive へ保存' : 'Google Drive へ保存';
+          }
+          const tab = getActiveTab();
+          if (tab) {
+            tab.dirty = Boolean(dirty);
+            renderStudioTabs();
           }
         },
         onPageChange: (cur, total) => {
@@ -1437,48 +1637,107 @@
     }
   }
 
-  async function openNoteInStudio(relPath, autoRefPaperKey) {
+  async function openNoteInStudio(relPath, autoRefPaperKey, opts = {}) {
+    const tabKey = 'note:' + relPath;
+    if (tabKey === appState.activeTabKey && appState.activeDoc) {
+      switchTab('studio');
+      if (autoRefPaperKey) document.getElementById('ref-paper-picker').value = autoRefPaperKey;
+      return true;
+    }
+    if (!opts.skipDirtyConfirm && !confirmLeaveActiveTabIfDirty(tabKey)) return false;
+
+    const reqId = ++openRequestSeq;
     ensureEngines();
-    switchTab('studio');
     const meta = Core.getNoteMeta(appState.notesMeta, relPath);
-    appState.activeDoc = { type: 'note', relPath, template: meta.template || 'grid', title: meta.title || relPath.split('/').pop() };
-    document.getElementById('studio-doc-title').textContent = '📓 ' + appState.activeDoc.title;
-    document.getElementById('btn-add-page').style.display = '';
+    const title = meta.title || relPath.split('/').pop();
     try {
       setSyncPill('PDF読込中...', 'warn');
       const buf = await DriveSync.downloadArrayBufferByPath(relPath);
+      if (reqId !== openRequestSeq) return false;
+
+      const prevTab = getActiveTab();
+      if (prevTab && prevTab.key !== tabKey) prevTab.dirty = false;
+
+      appState.activeDoc = { type: 'note', relPath, template: meta.template || 'grid', title };
+      upsertOpenTab({
+        key: tabKey,
+        type: 'note',
+        relPath,
+        template: appState.activeDoc.template,
+        title,
+        tooltip: title,
+        autoRefPaperKey: autoRefPaperKey || ''
+      });
+      switchTab('studio');
+      document.getElementById('studio-doc-title').textContent = '📓 ' + title;
+      document.getElementById('btn-add-page').style.display = '';
       await appState.mainEngine.loadPdfBytes(buf, false);
+      if (reqId !== openRequestSeq) return false;
       setSyncPill('読込完了', 'ok');
       renderStudioRefDrawer();
       const firstRef = autoRefPaperKey || (meta.refs[0] && meta.refs[0].key) || '';
       if (firstRef) document.getElementById('ref-paper-picker').value = firstRef;
+      return true;
     } catch (err) {
-      showToast('ノート読込エラー: ' + err.message);
+      if (reqId === openRequestSeq) {
+        setSyncPill('読込エラー', '');
+        showToast('ノート読込エラー: ' + err.message);
+      }
+      return false;
     }
   }
 
-  async function openPaperAnnotStudio(paperKey) {
+  async function openPaperAnnotStudio(paperKey, opts = {}) {
     const p = appState.paperMap.get(paperKey);
-    if (!p) return;
+    if (!p) return false;
+    const tabKey = 'annot:' + p.key;
+    if (tabKey === appState.activeTabKey && appState.activeDoc) {
+      switchTab('studio');
+      return true;
+    }
+    if (!opts.skipDirtyConfirm && !confirmLeaveActiveTabIfDirty(tabKey)) return false;
+
+    const reqId = ++openRequestSeq;
     ensureEngines();
-    switchTab('studio');
     const srcRel = p.exists.annot ? p.files.annot : p.files.orig;
     const saveRel = p.exists.annot ? p.files.annot : `02_Annotated_PDFs/${p.key}_annotated.pdf`;
-    appState.activeDoc = { type: 'annot', relPath: saveRel, paperKey: p.key, title: p.title || p.key };
-    document.getElementById('studio-doc-title').textContent = '🖍 ' + p.key + ' (論文PDF書き込み)';
-    document.getElementById('btn-add-page').style.display = 'none';
     try {
       setSyncPill('論文PDF読込中...', 'warn');
       const buf = await DriveSync.downloadArrayBufferByPath(srcRel);
+      if (reqId !== openRequestSeq) return false;
+
+      const prevTab = getActiveTab();
+      if (prevTab && prevTab.key !== tabKey) prevTab.dirty = false;
+
+      appState.activeDoc = { type: 'annot', relPath: saveRel, paperKey: p.key, title: p.title || p.key };
+      upsertOpenTab({
+        key: tabKey,
+        type: 'annot',
+        relPath: saveRel,
+        paperKey: p.key,
+        title: p.key,
+        tooltip: p.title ? `${p.key} — ${p.title}` : p.key
+      });
+      switchTab('studio');
+      document.getElementById('studio-doc-title').textContent = '🖍 ' + p.key + ' (論文PDF書き込み)';
+      document.getElementById('btn-add-page').style.display = 'none';
       await appState.mainEngine.loadPdfBytes(buf, false, {
         hasExternalCleanBase: Boolean(p.exists.orig),
         getFallbackCleanPdfBytes: p.exists.orig
           ? async () => await DriveSync.downloadArrayBufferByPath(p.files.orig)
           : null
       });
+      if (reqId !== openRequestSeq) return false;
       setSyncPill('読込完了', 'ok');
       renderStudioRefDrawer();
-    } catch (err) { showToast('論文PDF読込エラー: ' + err.message); }
+      return true;
+    } catch (err) {
+      if (reqId === openRequestSeq) {
+        setSyncPill('読込エラー', '');
+        showToast('論文PDF読込エラー: ' + err.message);
+      }
+      return false;
+    }
   }
 
   async function openPaperDedicatedNote(paperKey) {
@@ -1486,7 +1745,10 @@
     if (!p) return;
     ensureEngines();
     let relPath = p.exists.ink ? p.files.ink : Core.getDefaultPaperNoteRelPath(p.key);
+    let alreadyConfirmed = false;
     if (!p.exists.ink) {
+      if (!confirmLeaveActiveTabIfDirty('note:' + relPath)) return;
+      alreadyConfirmed = true;
       try {
         setSyncPill('専用ノート生成中...', 'warn');
         const pdfBytes = await appState.mainEngine.createBlankPdf('grid', 1);
@@ -1498,7 +1760,8 @@
         p.exists.ink = true; p.files.ink = relPath;
       } catch (err) { showToast('専用ノート作成エラー: ' + err.message); return; }
     }
-    await openNoteInStudio(relPath, p.key);
+    const opened = await openNoteInStudio(relPath, p.key, alreadyConfirmed ? { skipDirtyConfirm: true } : {});
+    if (!opened) return;
     if (p.exists.annot || p.exists.orig) {
       document.getElementById('pane-ref-pdf').classList.remove('hidden');
       const picker = document.getElementById('ref-paper-picker');
@@ -1770,6 +2033,13 @@
         Core.moveNoteMetaPath(appState.notesMeta, oldRel, res.newPath);
         await saveNotesMetaToDrive();
         appState.activeDoc.relPath = res.newPath;
+        const tab = appState.openTabs.find(t => t.key === 'note:' + oldRel);
+        if (tab) {
+          tab.relPath = res.newPath;
+          tab.key = 'note:' + res.newPath;
+          if (appState.activeTabKey === 'note:' + oldRel) appState.activeTabKey = tab.key;
+          renderStudioTabs();
+        }
         const item = appState.allInkFiles.find(f => f.relPath === oldRel);
         if (item) { item.relPath = res.newPath; item.folder = dstSub; }
       }
@@ -1809,6 +2079,7 @@
     bindGlobalZoomGuard();
     renderNotesShelf();
     renderToolOptionsUI();
+    renderStudioTabs();
   });
 </script>
 </body>
