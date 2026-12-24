@@ -1,5 +1,5 @@
 // =========================================================================
-// ReferenceStudio v3.1 - Google Drive API v3 同期モジュール (iPad / Web 版)
+// ReferenceStudio v4.0 - Google Drive API v3 同期モジュール (iPad / Web 版)
 // PC版と同じ 01_Original_PDFs/__reference.bib + my_library.bib + notes_meta.json 構成に対応
 // =========================================================================
 (function (global) {
@@ -26,6 +26,15 @@
     return (localStorage.getItem(LS_MASTER_BIB) || '').trim() || (cfg.MASTER_BIB_NAME || '__reference.bib').trim();
   }
 
+  function getDefaultImportedRoot() {
+    const cfg = global.REFSTUDIO_CONFIG || {};
+    return String(cfg.IMPORTED_PDFS_DIR || '05_Imported_PDFs')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/\/+/g, '/')
+      .replace(/^\/+|\/+$/g, '') || '05_Imported_PDFs';
+  }
+
   const DriveSync = {
     accessToken: '',
     tokenExpiry: 0,
@@ -33,6 +42,7 @@
     clientId: getDefaultClientId(),
     rootFolderName: getDefaultRootFolder(),
     masterBibName: getDefaultMasterBib(),
+    importedRootDir: getDefaultImportedRoot(),
     rootFolderId: '',
     folderIdCache: new Map(),
     fileIdCache: new Map(),
@@ -244,6 +254,48 @@
       return hits[0].id;
     },
 
+    async findFileIdByPathNoCreate(relPath) {
+      const norm = String(relPath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!norm) return '';
+      if (this.fileIdCache.has(norm)) return this.fileIdCache.get(norm);
+      const parts = norm.split('/').filter(Boolean);
+      const fileName = parts.pop();
+      if (!fileName) return '';
+
+      let parentId = this.rootFolderId || '';
+      if (!parentId) {
+        const escaped = this.escapeQ(this.rootFolderName);
+        let rootHits = await this.listQuery(`'root' in parents and name='${escaped}' and mimeType='${FOLDER_MIME}' and trashed=false`);
+        if (rootHits.length === 0) {
+          rootHits = await this.listQuery(`name='${escaped}' and mimeType='${FOLDER_MIME}' and trashed=false`);
+        }
+        if (rootHits.length === 0) return '';
+        parentId = rootHits[0].id;
+        this.rootFolderId = parentId;
+        this.folderIdCache.set('', parentId);
+      }
+
+      let acc = '';
+      for (const part of parts) {
+        acc = acc ? `${acc}/${part}` : part;
+        if (this.folderIdCache.has(acc)) {
+          parentId = this.folderIdCache.get(acc);
+          continue;
+        }
+        const q = `'${parentId}' in parents and name='${this.escapeQ(part)}' and mimeType='${FOLDER_MIME}' and trashed=false`;
+        const hits = await this.listQuery(q);
+        if (hits.length === 0) return '';
+        parentId = hits[0].id;
+        this.folderIdCache.set(acc, parentId);
+      }
+
+      const qFile = `'${parentId}' in parents and name='${this.escapeQ(fileName)}' and trashed=false`;
+      const fileHits = await this.listQuery(qFile);
+      if (fileHits.length === 0) return '';
+      this.fileIdCache.set(norm, fileHits[0].id);
+      return fileHits[0].id;
+    },
+
     async uploadFileByPath(relPath, blobOrBytes, mimeType) {
       const norm = String(relPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
       const idx = norm.lastIndexOf('/');
@@ -284,8 +336,8 @@
       return created;
     },
 
-    async moveFileByPath(srcRelPath, dstFolderSub, newName) {
-      const norm = String(srcRelPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    async moveFileByPath(srcRelPath, dstFolderSub, newName, rootDir = '03_Handwritten_Notes') {
+      const norm = String(srcRelPath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
       const fileId = await this.findFileIdByPath(norm);
       if (!fileId) throw new Error('移動元ファイルが見つかりません: ' + norm);
 
@@ -294,8 +346,9 @@
       const oldName = oldIdx === -1 ? norm : norm.slice(oldIdx + 1);
       const oldParentId = await this.ensureFolderPath(oldDir);
 
-      const cleanSub = String(dstFolderSub || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-      const targetDir = cleanSub ? `03_Handwritten_Notes/${cleanSub}` : '03_Handwritten_Notes';
+      const cleanRoot = String(rootDir || '03_Handwritten_Notes').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '') || '03_Handwritten_Notes';
+      const cleanSub = String(dstFolderSub || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      const targetDir = cleanSub ? `${cleanRoot}/${cleanSub}` : cleanRoot;
       const newParentId = await this.ensureFolderPath(targetDir);
       const finalName = (newName && newName.trim())
         ? (newName.trim().toLowerCase().endsWith('.pdf') ? newName.trim() : newName.trim() + '.pdf')
@@ -421,10 +474,9 @@
         return out;
       };
 
-      const scanInkRecursive = async () => {
-        const inkRootName = '03_Handwritten_Notes';
-        const inkId = subDirIds[inkRootName];
-        if (!inkId) return { files: [], folders: [] };
+      const scanDirRecursive = async (rootName) => {
+        const dirId = subDirIds[rootName];
+        if (!dirId) return { files: [], folders: [] };
         const files = [];
         const folders = [];
         const walk = async (folderId, subPrefix) => {
@@ -432,11 +484,11 @@
           for (const it of items) {
             if (it.mimeType === FOLDER_MIME) {
               const nextSub = subPrefix ? `${subPrefix}/${it.name}` : it.name;
-              this.folderIdCache.set(`${inkRootName}/${nextSub}`, it.id);
+              this.folderIdCache.set(`${rootName}/${nextSub}`, it.id);
               folders.push(nextSub);
               await walk(it.id, nextSub);
             } else if (it.name.toLowerCase().endsWith('.pdf')) {
-              const relPath = subPrefix ? `${inkRootName}/${subPrefix}/${it.name}` : `${inkRootName}/${it.name}`;
+              const relPath = subPrefix ? `${rootName}/${subPrefix}/${it.name}` : `${rootName}/${it.name}`;
               this.fileIdCache.set(relPath, it.id);
               files.push({
                 id: it.id, name: it.name, relPath, folder: subPrefix,
@@ -446,18 +498,21 @@
             }
           }
         };
-        await walk(inkId, '');
+        await walk(dirId, '');
         files.sort((a, b) => a.relPath.localeCompare(b.relPath, 'ja'));
         folders.sort((a, b) => a.localeCompare(b, 'ja'));
         return { files, folders };
       };
 
-      log('PDF・手書きノート階層をスキャン中...');
-      const [origRes, annot, md, inkRes] = await Promise.all([
+      const importedRootName = getDefaultImportedRoot();
+      this.importedRootDir = importedRootName;
+      log('PDF・手書きノート・取り込みPDF階層をスキャン中...');
+      const [origRes, annot, md, inkRes, importedRes] = await Promise.all([
         scanOrigFolder(),
         scanFlat('02_Annotated_PDFs', ['.pdf']),
         scanFlat('04_Markdown_Notes', ['.md', '.markdown']),
-        scanInkRecursive()
+        scanDirRecursive('03_Handwritten_Notes'),
+        scanDirRecursive(importedRootName)
       ]);
 
       const masterPick = this._pickMasterBib(origRes.bibs, rootBibFiles);
@@ -474,8 +529,16 @@
         myLibExists: Boolean(myLibFile),
         myLibText,
         notesMetaText,
-        folders: { orig: origRes.pdfs, annot, ink: inkRes.files, md },
-        inkFolders: inkRes.folders
+        folders: {
+          orig: origRes.pdfs,
+          annot,
+          ink: inkRes.files,
+          imported: importedRes.files,
+          md
+        },
+        inkFolders: inkRes.folders,
+        importedFolders: importedRes.folders,
+        importedRootDir: importedRootName
       };
     }
   };

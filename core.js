@@ -1358,24 +1358,48 @@
 
 
   // =========================================================================
-  // 8. 手書きノート階層管理 & notes_meta.json（参考文献多対多紐づけ）
+  // 8. 手書きノート・取り込みPDF階層管理 & notes_meta.json（参考文献多対多紐づけ）
   // =========================================================================
   const INK_ROOT_DIR = '03_Handwritten_Notes';
   const PAPER_NOTES_SUBDIR = '_Papers';
+  const IMPORTED_ROOT_DIR = '05_Imported_PDFs';
 
   function normalizeRelPath(p) {
     return String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
   }
 
-  function getNoteFolderPath(relPath) {
+  function getRelFolderPath(relPath, rootDir) {
     const norm = normalizeRelPath(relPath);
-    const prefix = INK_ROOT_DIR + '/';
-    const inner = norm.startsWith(prefix) ? norm.slice(prefix.length) : norm;
+    const root = normalizeRelPath(rootDir || INK_ROOT_DIR);
+    const prefix = root ? root + '/' : '';
+    const inner = (prefix && norm.startsWith(prefix)) ? norm.slice(prefix.length) : norm;
     const slash = inner.lastIndexOf('/');
     return slash === -1 ? '' : inner.slice(0, slash);
   }
 
+  function isImportedPdfPath(relPath, rootDir) {
+    const norm = normalizeRelPath(relPath);
+    const root = normalizeRelPath(rootDir || IMPORTED_ROOT_DIR);
+    return Boolean(root && norm.startsWith(root + '/'));
+  }
+
+  function getNoteFolderPath(relPath) {
+    return getRelFolderPath(relPath, INK_ROOT_DIR);
+  }
+
+  function getImportedFolderPath(relPath, rootDir) {
+    return getRelFolderPath(relPath, rootDir || IMPORTED_ROOT_DIR);
+  }
+
+  function getPdfFolderPath(relPath, importedRootDir) {
+    if (isImportedPdfPath(relPath, importedRootDir)) {
+      return getImportedFolderPath(relPath, importedRootDir);
+    }
+    return getNoteFolderPath(relPath);
+  }
+
   function isPaperDedicatedNote(relPath) {
+    if (isImportedPdfPath(relPath)) return false;
     const folder = getNoteFolderPath(relPath);
     return folder === PAPER_NOTES_SUBDIR || folder.startsWith(PAPER_NOTES_SUBDIR + '/');
   }
@@ -1406,7 +1430,8 @@
     }
     const tagsRaw = Array.isArray(obj.tags) ? obj.tags : parseTagList(obj.tags || '');
     const tags = Array.from(new Set(tagsRaw.map(normalizeTag).filter(Boolean)));
-    return {
+    const kind = (obj.kind === 'imported' || obj.kind === 'note') ? obj.kind : '';
+    const out = {
       title: obj.title ? String(obj.title).trim() : '',
       starred: Boolean(obj.starred),
       tags,
@@ -1414,6 +1439,8 @@
       template: obj.template ? String(obj.template).trim() : '',
       updatedAt: Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0
     };
+    if (kind) out.kind = kind;
+    return out;
   }
 
   function parseNotesMeta(rawTextOrObj) {
@@ -1503,13 +1530,14 @@
     return false;
   }
 
-  function renameNoteFolderMeta(notesMeta, oldFolderSub, newFolderSub) {
+  function renameNoteFolderMeta(notesMeta, oldFolderSub, newFolderSub, rootDir) {
     if (!notesMeta || !notesMeta.notes) return 0;
     const oldSub = normalizeRelPath(oldFolderSub);
     const newSub = normalizeRelPath(newFolderSub);
     if (!oldSub || !newSub || oldSub === newSub) return 0;
-    const oldPrefix = `${INK_ROOT_DIR}/${oldSub}/`;
-    const newPrefix = `${INK_ROOT_DIR}/${newSub}/`;
+    const root = normalizeRelPath(rootDir || INK_ROOT_DIR);
+    const oldPrefix = `${root}/${oldSub}/`;
+    const newPrefix = `${root}/${newSub}/`;
     let moved = 0;
     for (const key of Object.keys(notesMeta.notes)) {
       if (key.startsWith(oldPrefix)) {
@@ -1522,13 +1550,20 @@
     return moved;
   }
 
-  function buildNoteFolderTree(inkFiles, extraFolders) {
+  function buildFolderTree(files, extraFolders, opts) {
+    const options = (opts && typeof opts === 'object') ? opts : {};
+    const rootDir = normalizeRelPath(options.rootDir || INK_ROOT_DIR);
+    const excludeSubdirs = Array.isArray(options.excludeSubdirs)
+      ? options.excludeSubdirs.map(normalizeRelPath).filter(Boolean)
+      : [];
+    const isExcluded = (cleanPath) => excludeSubdirs.some(ex => cleanPath === ex || cleanPath.startsWith(ex + '/'));
+
     const nodeMap = new Map();
     const roots = [];
 
     function ensure(folderPath) {
       const clean = normalizeRelPath(folderPath);
-      if (!clean || clean === PAPER_NOTES_SUBDIR || clean.startsWith(PAPER_NOTES_SUBDIR + '/')) return null;
+      if (!clean || isExcluded(clean)) return null;
       if (nodeMap.has(clean)) return nodeMap.get(clean);
       const parts = clean.split('/');
       let cur = '';
@@ -1547,15 +1582,16 @@
       return parent;
     }
 
+    const prefix = rootDir ? rootDir + '/' : '';
     for (const rawFolder of (extraFolders || [])) {
       const fNorm = normalizeRelPath(rawFolder);
-      const sub = fNorm.startsWith(INK_ROOT_DIR + '/') ? fNorm.slice(INK_ROOT_DIR.length + 1) : fNorm;
+      const sub = (prefix && fNorm.startsWith(prefix)) ? fNorm.slice(prefix.length) : fNorm;
       if (sub) ensure(sub);
     }
 
-    for (const item of (inkFiles || [])) {
-      const folder = getNoteFolderPath(item.relPath);
-      if (!folder || folder === PAPER_NOTES_SUBDIR || folder.startsWith(PAPER_NOTES_SUBDIR + '/')) continue;
+    for (const item of (files || [])) {
+      const folder = getRelFolderPath(item.relPath, rootDir);
+      if (!folder || isExcluded(folder)) continue;
       const leaf = ensure(folder);
       if (leaf) {
         leaf.directCount++;
@@ -1575,6 +1611,20 @@
       return list;
     }
     return sortNodes(roots);
+  }
+
+  function buildNoteFolderTree(inkFiles, extraFolders) {
+    return buildFolderTree(inkFiles, extraFolders, {
+      rootDir: INK_ROOT_DIR,
+      excludeSubdirs: [PAPER_NOTES_SUBDIR]
+    });
+  }
+
+  function buildImportedFolderTree(importedFiles, extraFolders, rootDir) {
+    return buildFolderTree(importedFiles, extraFolders, {
+      rootDir: rootDir || IMPORTED_ROOT_DIR,
+      excludeSubdirs: []
+    });
   }
 
   function getPaperHandwrittenBacklinks(paperKey, inkFiles, notesMeta, dedicatedRelPath) {
@@ -1634,6 +1684,44 @@
     return result;
   }
 
+  function getPaperImportedBacklinks(paperKey, importedFiles, notesMeta, rootDir) {
+    const keyLow = String(paperKey || '').trim().toLowerCase();
+    if (!keyLow) return [];
+    const cleanRoot = normalizeRelPath(rootDir || IMPORTED_ROOT_DIR);
+    const byRel = new Map();
+    for (const f of (importedFiles || [])) {
+      byRel.set(normalizeRelPath(f.relPath), f);
+    }
+
+    const result = [];
+    const seen = new Set();
+    const notesObj = (notesMeta && notesMeta.notes) ? notesMeta.notes : {};
+    for (const [rel, rawMeta] of Object.entries(notesObj)) {
+      const norm = normalizeRelPath(rel);
+      if (seen.has(norm)) continue;
+      if (!isImportedPdfPath(norm, cleanRoot)) continue;
+      const fileObj = byRel.get(norm);
+      if (!fileObj) continue;
+      const meta = normalizeNoteEntry(rawMeta);
+      const ref = meta.refs.find(r => r.key.toLowerCase() === keyLow);
+      if (ref) {
+        seen.add(norm);
+        result.push({
+          relPath: norm,
+          name: fileObj.name,
+          title: meta.title || fileObj.name.replace(/\.pdf$/i, ''),
+          folder: getImportedFolderPath(norm, cleanRoot),
+          pages: ref.pages || [],
+          note: ref.note || '',
+          mtime: fileObj.mtime || 0
+        });
+      }
+    }
+
+    result.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+    return result;
+  }
+
   return {
     STATUS_META,
     STATUS_ORDER,
@@ -1664,8 +1752,13 @@
     generateStandaloneMarkdownTemplate,
     INK_ROOT_DIR,
     PAPER_NOTES_SUBDIR,
+    IMPORTED_ROOT_DIR,
     normalizeRelPath,
+    getRelFolderPath,
+    isImportedPdfPath,
     getNoteFolderPath,
+    getImportedFolderPath,
+    getPdfFolderPath,
     isPaperDedicatedNote,
     getDefaultPaperNoteRelPath,
     parseNotesMeta,
@@ -1676,7 +1769,10 @@
     removeNoteReference,
     moveNoteMetaPath,
     renameNoteFolderMeta,
+    buildFolderTree,
     buildNoteFolderTree,
-    getPaperHandwrittenBacklinks
+    buildImportedFolderTree,
+    getPaperHandwrittenBacklinks,
+    getPaperImportedBacklinks
   };
 });

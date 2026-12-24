@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v3.4</title>
+  <title>ReferenceStudio iPad v4.0</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -86,6 +86,31 @@
     .pill-blue { background: #eff6ff; color: #1d4ed8; }
     .pill-cyan { background: #ecfeff; color: #0e7490; }
     .pill-gray { background: #f1f5f9; color: #475569; }
+    .pill-emerald { background: #ecfdf5; color: #047857; }
+    .pill-amber { background: #fffbeb; color: #b45309; }
+    .note-card.is-imported { border-left: 3px solid #10b981; }
+    .shelf-kind-bar {
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      padding: 6px calc(14px + env(safe-area-inset-right, 0px)) 8px 14px;
+      display: flex; align-items: center; gap: 6px; overflow-x: auto;
+      -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    }
+    .shelf-kind-bar::-webkit-scrollbar { display: none; }
+    .kind-chip {
+      border: 1px solid var(--border); background: #f8fafc; color: #334155;
+      border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    }
+    .kind-chip.active {
+      background: #eff6ff; color: var(--accent); border-color: #93c5fd;
+    }
+    .mini-icon-btn {
+      border: 1px solid var(--border); background: #fff; color: #334155;
+      border-radius: 6px; width: 20px; height: 20px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700; cursor: pointer; line-height: 1;
+    }
+    .mini-icon-btn:active { background: #eff6ff; color: var(--accent); }
     .side-sec { margin-bottom: 14px; }
     .side-sec-title { font-size: 11px; font-weight: 700; color: var(--muted); padding: 0 6px 6px; display: flex; justify-content: space-between; align-items: center; }
     .side-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
@@ -146,6 +171,9 @@
     }
     .gn-doc-tab.is-annot {
       background: rgba(239, 246, 255, 0.72);
+    }
+    .gn-doc-tab.is-imported {
+      background: rgba(236, 253, 245, 0.8);
     }
     .gn-doc-tab.active {
       background: #ffffff;
@@ -513,7 +541,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v3.4</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.0</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -533,10 +561,12 @@
         <aside class="shelf-sidebar" id="ipad-notes-sidebar"></aside>
         <div class="shelf-main">
           <div class="shelf-header">
-            <input type="search" class="text-input" id="ipad-note-search" placeholder="ノート名・フォルダ・論文で検索..." style="flex:1; min-width:160px;" oninput="renderNotesShelf()">
+            <input type="search" class="text-input" id="ipad-note-search" placeholder="ノート名・PDF名・フォルダ・タグ・論文で検索..." style="flex:1; min-width:160px;" oninput="renderNotesShelf()">
             <button class="btn btn-sm btn-primary" onclick="openNewNoteModal()">＋ 新規ノート</button>
+            <button class="btn btn-sm" onclick="openImportPdfModal()">📥 PDF取り込み</button>
             <button class="btn btn-sm" onclick="promptNewFolder()">📁 新規フォルダ</button>
           </div>
+          <div class="shelf-kind-bar" id="ipad-shelf-kind-bar" role="group" aria-label="表示種別"></div>
           <div class="shelf-grid" id="ipad-notes-grid"></div>
         </div>
       </div>
@@ -724,6 +754,49 @@
   </div>
 </div>
 
+<!-- ===== 論文以外の PDF 取り込みモーダル ===== -->
+<div class="modal-backdrop" id="modal-import-pdf">
+  <div class="modal-card">
+    <h3 style="margin:0;">📥 PDF を取り込む（<span id="import-root-title">05_Imported_PDFs</span>/）</h3>
+    <div style="font-size:12px; color:var(--muted); line-height:1.45;">
+      1ファイル完結形式で Google Drive に保存します。外部ビューアで閲覧でき、本アプリで開けば再編集できます。
+    </div>
+    <label style="font-size:12px; font-weight:700;">PDF ファイル（複数選択可）
+      <input type="file" id="import-pdf-files" accept="application/pdf,.pdf" multiple style="display:block; width:100%; margin-top:4px;" onchange="onImportPdfFilesChange()">
+    </label>
+    <div id="import-pdf-summary" style="font-size:11.5px; color:var(--muted);">ファイル未選択</div>
+    <label style="font-size:12px; font-weight:700;">保存先フォルダ（<span id="import-root-label">05_Imported_PDFs</span>/ 配下）
+      <select class="select-input" id="import-pdf-folder" style="width:100%; margin-top:4px;"></select>
+    </label>
+    <label style="font-size:12px; font-weight:700;">表示名（単体選択時のみ有効・任意）
+      <input type="text" class="text-input" id="import-pdf-title" style="width:100%; margin-top:4px;" placeholder="未入力ならファイル名を使用">
+    </label>
+    <label style="font-size:12px; font-weight:700;">タグ（カンマ区切り・任意）
+      <input type="text" class="text-input" id="import-pdf-tags" style="width:100%; margin-top:4px;" placeholder="例: 講義, 仕様書/流体">
+    </label>
+    <label style="font-size:12px; font-weight:700;">最初に紐づける参考文献（任意）
+      <select class="select-input" id="import-pdf-ref" style="width:100%; margin-top:4px;">
+        <option value="">（なし / 後で追加）</option>
+      </select>
+    </label>
+    <label style="font-size:12px; font-weight:700;">同名ファイルが存在する場合
+      <select class="select-input" id="import-pdf-collision" style="width:100%; margin-top:4px;">
+        <option value="rename">自動で連番を付けて別名保存（推奨）</option>
+        <option value="ask">毎回確認する</option>
+        <option value="overwrite">上書き保存する</option>
+      </select>
+    </label>
+    <label style="font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+      <input type="checkbox" id="import-pdf-open-after" checked>
+      単体取り込み後にそのままスタジオで開く
+    </label>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+      <button class="btn" onclick="closeModal('modal-import-pdf')">キャンセル</button>
+      <button class="btn btn-primary" onclick="importSelectedPdfs()">取り込んで保存</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== 投げ縄フローティング操作バー ===== -->
 <div class="floating-action-bar" id="lasso-action-bar" role="toolbar" aria-label="投げ縄操作">
   <button type="button" class="fab-btn" onclick="duplicateLasso()">複製</button>
@@ -745,9 +818,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="./config.js"></script>
-<script src="./core.js"></script>
-<script src="./drive_sync.js"></script>
-<script src="./ink_engine.js?v=3.4"></script>
+<script src="./core.js?v=4.0"></script>
+<script src="./drive_sync.js?v=4.0"></script>
+<script src="./ink_engine.js?v=4.0"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
@@ -1111,12 +1184,17 @@
     paperMap: new Map(),
     allInkFiles: [],
     inkFolders: [],
+    allImportedFiles: [],
+    importedFolders: [],
+    importedRootDir: (window.REFSTUDIO_CONFIG && window.REFSTUDIO_CONFIG.IMPORTED_PDFS_DIR) || '05_Imported_PDFs',
     notesMeta: { version: 1, notes: {} },
     masterBibRel: '',
+    shelfKind: 'all',
     shelfScope: 'all',
     shelfFolder: '',
+    shelfFolderRoot: '',
     activeDoc: null,
-    openTabs: [],       // [{ key, type: 'note'|'annot', relPath, paperKey?, template?, title, tooltip?, autoRefPaperKey?, dirty }]
+    openTabs: [],       // [{ key, type: 'note'|'annot'|'imported', relPath, paperKey?, template?, title, tooltip?, autoRefPaperKey?, dirty }]
     activeTabKey: '',
     mainEngine: null,
     refEngine: null
@@ -1126,6 +1204,16 @@
     return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   }
   function jsAttr(s) { return esc(JSON.stringify(String(s == null ? '' : s))); }
+  function formatFileSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  function isMetaEditableDoc(doc) {
+    return Boolean(doc && (doc.type === 'note' || doc.type === 'imported'));
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -1208,6 +1296,9 @@
       appState.masterBibRel = data.masterBibRel || '';
       appState.allInkFiles = (data.folders && data.folders.ink) ? data.folders.ink : [];
       appState.inkFolders = data.inkFolders || [];
+      appState.allImportedFiles = (data.folders && data.folders.imported) ? data.folders.imported : [];
+      appState.importedFolders = data.importedFolders || [];
+      appState.importedRootDir = data.importedRootDir || DriveSync.importedRootDir || Core.IMPORTED_ROOT_DIR || '05_Imported_PDFs';
       appState.notesMeta = Core.parseNotesMeta(data.notesMetaText || '');
 
       const masterEntries = Core.parseBibTeX(data.masterBibText || '');
@@ -1216,13 +1307,13 @@
       appState.papers = merged.papers || [];
       appState.paperMap = new Map(appState.papers.map(p => [p.key, p]));
 
-      setSyncPill(`同期済 (${appState.papers.length}文献 / ${appState.allInkFiles.length}ノート)`, 'ok');
+      setSyncPill(`同期済 (${appState.papers.length}文献 / ${appState.allInkFiles.length}ノート / ${appState.allImportedFiles.length}PDF)`, 'ok');
       renderNotesShelf();
       renderPapersList();
       refreshRefPaperPicker();
       if (appState.activeDoc) renderStudioRefDrawer();
       renderStudioTabs();
-      showToast(`Google Drive と同期しました（${appState.papers.length} 文献・${appState.allInkFiles.length} ノート）`);
+      showToast(`Google Drive と同期しました（${appState.papers.length} 文献・${appState.allInkFiles.length} ノート・${appState.allImportedFiles.length} PDF）`);
     } catch (err) {
       console.error(err);
       setSyncPill('同期エラー', '');
@@ -1237,84 +1328,134 @@
 
   function renderNotesShelf() {
     const side = document.getElementById('ipad-notes-sidebar');
+    const kindBar = document.getElementById('ipad-shelf-kind-bar');
     const grid = document.getElementById('ipad-notes-grid');
-    const files = appState.allInkFiles || [];
+    const inkFiles = (appState.allInkFiles || []).map(f => ({ ...f, _kind: 'note' }));
+    const importedFiles = (appState.allImportedFiles || []).map(f => ({ ...f, _kind: 'imported' }));
+    const allItems = [...inkFiles, ...importedFiles];
     const q = (document.getElementById('ipad-note-search').value || '').trim().toLowerCase();
 
     let freeCnt = 0, paperCnt = 0, starCnt = 0, linkedCnt = 0;
-    for (const f of files) {
-      const isDed = Core.isPaperDedicatedNote(f.relPath);
+    for (const f of allItems) {
       const m = Core.getNoteMeta(appState.notesMeta, f.relPath);
-      if (isDed) paperCnt++; else freeCnt++;
+      if (f._kind === 'note') {
+        if (Core.isPaperDedicatedNote(f.relPath)) paperCnt++; else freeCnt++;
+      }
       if (m.starred) starCnt++;
       if (m.refs.length > 0) linkedCnt++;
     }
 
-    const tree = Core.buildNoteFolderTree(files, appState.inkFolders);
-    const renderTree = (nodes) => nodes.map(n => `
-      <div class="side-item ${appState.shelfScope === 'free' && appState.shelfFolder === n.path ? 'active' : ''}"
+    if (kindBar) {
+      kindBar.innerHTML = [
+        { k: 'all', label: `すべて (${allItems.length})` },
+        { k: 'note', label: `📓 手書きノート (${inkFiles.length})` },
+        { k: 'imported', label: `📑 取り込みPDF (${importedFiles.length})` }
+      ].map(it => `<button type="button" class="kind-chip ${appState.shelfKind === it.k ? 'active' : ''}" onclick="setShelfKindFilter(${jsAttr(it.k)})">${esc(it.label)}</button>`).join('');
+    }
+
+    const inkTree = Core.buildNoteFolderTree(inkFiles, appState.inkFolders);
+    const impTree = Core.buildImportedFolderTree(importedFiles, appState.importedFolders, appState.importedRootDir);
+    const renderTree = (nodes, rootKind) => nodes.map(n => `
+      <div class="side-item ${appState.shelfFolderRoot === rootKind && appState.shelfFolder === n.path ? 'active' : ''}"
            style="padding-left:${10 + n.depth * 14}px;"
-           onclick="selectShelfFolder(${jsAttr(n.path)})">
+           onclick="selectShelfFolder(${jsAttr(n.path)}, ${jsAttr(rootKind)})">
         <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📁 ${esc(n.name)}</span>
         <span class="pill pill-gray">${n.totalCount}</span>
       </div>
-      ${n.children.length ? renderTree(n.children) : ''}
+      ${n.children.length ? renderTree(n.children, rootKind) : ''}
     `).join('');
 
     side.innerHTML = `
       <div class="side-sec">
         <div class="side-sec-title"><span>ビュー</span></div>
-        <div class="side-item ${appState.shelfScope === 'all' && !appState.shelfFolder ? 'active' : ''}" onclick="selectShelfScope('all')"><span>📓 すべて</span><span class="pill pill-gray">${files.length}</span></div>
+        <div class="side-item ${appState.shelfScope === 'all' && !appState.shelfFolder ? 'active' : ''}" onclick="selectShelfScope('all')"><span>📚 すべて</span><span class="pill pill-gray">${allItems.length}</span></div>
         <div class="side-item ${appState.shelfScope === 'free' && !appState.shelfFolder ? 'active' : ''}" onclick="selectShelfScope('free')"><span>🗂 自由ノート</span><span class="pill pill-gray">${freeCnt}</span></div>
         <div class="side-item ${appState.shelfScope === 'papers' ? 'active' : ''}" onclick="selectShelfScope('papers')"><span>📄 論文専用</span><span class="pill pill-gray">${paperCnt}</span></div>
+        <div class="side-item ${appState.shelfScope === 'imported' && !appState.shelfFolder ? 'active' : ''}" onclick="selectShelfScope('imported')"><span>📑 取り込みPDF</span><span class="pill pill-gray">${importedFiles.length}</span></div>
         <div class="side-item ${appState.shelfScope === 'starred' ? 'active' : ''}" onclick="selectShelfScope('starred')"><span>⭐ お気に入り</span><span class="pill pill-gray">${starCnt}</span></div>
         <div class="side-item ${appState.shelfScope === 'linked' ? 'active' : ''}" onclick="selectShelfScope('linked')"><span>📎 参考文献あり</span><span class="pill pill-gray">${linkedCnt}</span></div>
       </div>
       <div class="side-sec">
-        <div class="side-sec-title"><span>階層フォルダ</span></div>
-        <div class="side-item ${appState.shelfScope === 'free' && appState.shelfFolder === '__ROOT__' ? 'active' : ''}" onclick="selectShelfFolder('__ROOT__')"><span>📁 (ルート直下)</span></div>
-        ${renderTree(tree)}
+        <div class="side-sec-title">
+          <span>📓 ノートフォルダ</span>
+          <button type="button" class="mini-icon-btn" onclick="promptNewFolder('ink')" title="ノート用フォルダ作成">＋</button>
+        </div>
+        <div class="side-item ${appState.shelfFolderRoot === 'ink' && appState.shelfFolder === '__ROOT__' ? 'active' : ''}" onclick="selectShelfFolder('__ROOT__', 'ink')"><span>📁 (ルート直下)</span></div>
+        ${renderTree(inkTree, 'ink')}
+      </div>
+      <div class="side-sec">
+        <div class="side-sec-title">
+          <span>📑 取り込みPDF</span>
+          <button type="button" class="mini-icon-btn" onclick="promptNewFolder('imported')" title="取り込みPDF用フォルダ作成">＋</button>
+        </div>
+        <div class="side-item ${appState.shelfFolderRoot === 'imported' && appState.shelfFolder === '__ROOT__' ? 'active' : ''}" onclick="selectShelfFolder('__ROOT__', 'imported')"><span>📁 (ルート直下)</span></div>
+        ${renderTree(impTree, 'imported')}
       </div>
     `;
 
-    const filtered = files.filter(f => {
-      const folder = Core.getNoteFolderPath(f.relPath);
-      const isDed = Core.isPaperDedicatedNote(f.relPath);
+    const filtered = allItems.filter(f => {
+      const isImp = f._kind === 'imported';
+      const isDed = !isImp && Core.isPaperDedicatedNote(f.relPath);
+      const folder = isImp
+        ? Core.getImportedFolderPath(f.relPath, appState.importedRootDir)
+        : Core.getNoteFolderPath(f.relPath);
       const m = Core.getNoteMeta(appState.notesMeta, f.relPath);
-      if (appState.shelfScope === 'free' && isDed) return false;
-      if (appState.shelfScope === 'papers' && !isDed) return false;
+
+      if (appState.shelfKind !== 'all' && f._kind !== appState.shelfKind) return false;
+      if (appState.shelfScope === 'free' && (isImp || isDed)) return false;
+      if (appState.shelfScope === 'papers' && (isImp || !isDed)) return false;
+      if (appState.shelfScope === 'imported' && !isImp) return false;
       if (appState.shelfScope === 'starred' && !m.starred) return false;
       if (appState.shelfScope === 'linked' && m.refs.length === 0) return false;
-      if (appState.shelfFolder === '__ROOT__' && folder !== '') return false;
-      if (appState.shelfFolder && appState.shelfFolder !== '__ROOT__' && folder !== appState.shelfFolder && !folder.startsWith(appState.shelfFolder + '/')) return false;
+
+      if (appState.shelfFolder) {
+        if (appState.shelfFolderRoot === 'ink' && isImp) return false;
+        if (appState.shelfFolderRoot === 'imported' && !isImp) return false;
+        if (appState.shelfFolder === '__ROOT__' && folder !== '') return false;
+        if (appState.shelfFolder !== '__ROOT__' && folder !== appState.shelfFolder && !folder.startsWith(appState.shelfFolder + '/')) return false;
+      }
+
       if (q) {
-        const hay = `${f.name} ${f.relPath} ${m.title} ${(m.tags || []).join(' ')} ${(m.refs || []).map(r => r.key).join(' ')}`.toLowerCase();
+        const refNames = (m.refs || []).map(r => {
+          const p = appState.paperMap.get(r.key);
+          return `${r.key} ${p ? p.title : ''}`;
+        }).join(' ');
+        const hay = `${f.name} ${f.relPath} ${m.title} ${(m.tags || []).join(' ')} ${refNames}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     }).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
 
-    if (!DriveSync.isSignedIn() && files.length === 0) {
+    if (!DriveSync.isSignedIn() && allItems.length === 0) {
       grid.innerHTML = `<div class="empty-banner"><div style="font-size:36px; margin-bottom:10px;">☁️</div><div style="font-weight:700; margin-bottom:8px;">Google Drive に接続して開始</div><button class="btn btn-primary" onclick="syncDriveVault()">Google Drive に接続</button></div>`;
       return;
     }
     if (filtered.length === 0) {
-      grid.innerHTML = `<div class="empty-banner">該当するノートがありません。「＋ 新規ノート」から作成できます。</div>`;
+      grid.innerHTML = `<div class="empty-banner">該当する項目がありません。「＋ 新規ノート」または「📥 PDF取り込み」から追加できます。</div>`;
       return;
     }
 
     grid.innerHTML = filtered.map(f => {
+      const isImp = f._kind === 'imported';
       const m = Core.getNoteMeta(appState.notesMeta, f.relPath);
-      const folder = Core.getNoteFolderPath(f.relPath);
-      const isDed = Core.isPaperDedicatedNote(f.relPath);
+      const folder = isImp
+        ? Core.getImportedFolderPath(f.relPath, appState.importedRootDir)
+        : Core.getNoteFolderPath(f.relPath);
+      const isDed = !isImp && Core.isPaperDedicatedNote(f.relPath);
       const title = m.title || f.name.replace(/\.pdf$/i, '');
+      const badgeCls = isImp ? 'pill-emerald' : (isDed ? 'pill-blue' : 'pill-cyan');
+      const badgeTxt = isImp ? (folder ? `PDF: ${folder}` : '取り込みPDF') : (isDed ? '論文専用' : (folder || 'ルート'));
+      const openCall = isImp
+        ? `openImportedPdfInStudio(${jsAttr(f.relPath)})`
+        : `openNoteInStudio(${jsAttr(f.relPath)})`;
+      const sizeStr = formatFileSize(f.size);
       return `
-        <div class="note-card" onclick="openNoteInStudio(${jsAttr(f.relPath)})">
+        <div class="note-card ${isImp ? 'is-imported' : ''}" onclick="${openCall}">
           <div class="note-card-head">
-            <div class="note-title">${m.starred ? '★ ' : ''}${esc(title)}</div>
-            <span class="pill ${isDed ? 'pill-blue' : 'pill-cyan'}">${isDed ? '論文専用' : (folder || 'ルート')}</span>
+            <div class="note-title">${isImp ? '📑 ' : ''}${m.starred ? '★ ' : ''}${esc(title)}</div>
+            <span class="pill ${badgeCls}">${esc(badgeTxt)}</span>
           </div>
-          <div style="font-size:11px; color:var(--muted);">${esc(f.name)}</div>
+          <div style="font-size:11px; color:var(--muted);">${esc(f.name)}${sizeStr ? ' · ' + esc(sizeStr) : ''}</div>
           <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:2px;">
             ${(m.refs || []).slice(0, 3).map(r => `<span class="pill pill-blue">📄 ${esc(r.key)}</span>`).join('')}
             ${(m.tags || []).slice(0, 3).map(t => `<span class="pill pill-gray">#${esc(t)}</span>`).join('')}
@@ -1323,8 +1464,30 @@
     }).join('');
   }
 
-  function selectShelfScope(s) { appState.shelfScope = s; appState.shelfFolder = ''; renderNotesShelf(); }
-  function selectShelfFolder(f) { appState.shelfScope = 'free'; appState.shelfFolder = f; renderNotesShelf(); }
+  function setShelfKindFilter(k) {
+    appState.shelfKind = k;
+    if (k === 'imported' && (appState.shelfScope === 'free' || appState.shelfScope === 'papers')) appState.shelfScope = 'all';
+    if (k === 'note' && appState.shelfScope === 'imported') appState.shelfScope = 'all';
+    if (k === 'imported' && appState.shelfFolderRoot === 'ink') { appState.shelfFolder = ''; appState.shelfFolderRoot = ''; }
+    if (k === 'note' && appState.shelfFolderRoot === 'imported') { appState.shelfFolder = ''; appState.shelfFolderRoot = ''; }
+    renderNotesShelf();
+  }
+  function selectShelfScope(s) {
+    appState.shelfScope = s;
+    appState.shelfFolder = '';
+    appState.shelfFolderRoot = '';
+    if (s === 'imported') appState.shelfKind = 'imported';
+    else if (s === 'free' || s === 'papers') appState.shelfKind = 'note';
+    else appState.shelfKind = 'all';
+    renderNotesShelf();
+  }
+  function selectShelfFolder(f, rootKind = 'ink') {
+    appState.shelfFolder = f;
+    appState.shelfFolderRoot = rootKind;
+    appState.shelfScope = rootKind === 'imported' ? 'imported' : 'free';
+    appState.shelfKind = rootKind === 'imported' ? 'imported' : 'note';
+    renderNotesShelf();
+  }
 
   function renderPapersList() {
     const el = document.getElementById('ipad-papers-list');
@@ -1355,6 +1518,7 @@
 
     el.innerHTML = list.map(p => {
       const backlinks = Core.getPaperHandwrittenBacklinks(p.key, appState.allInkFiles, appState.notesMeta, p.exists.ink ? p.files.ink : '');
+      const impBacklinks = Core.getPaperImportedBacklinks(p.key, appState.allImportedFiles, appState.notesMeta, appState.importedRootDir);
       const stMeta = (Core.STATUS_META && Core.STATUS_META[p.readstatus]) || Core.STATUS_META.unread;
       return `
         <div class="paper-card">
@@ -1371,9 +1535,10 @@
             ${p.exists.annot || p.exists.orig ? `<button class="btn btn-sm btn-primary" onclick="openPaperAnnotStudio(${jsAttr(p.key)})">🖍 ${p.exists.annot ? '書き込みPDFを開く' : '論文PDFに直接書く'}</button>` : ''}
             <button class="btn btn-sm" onclick="openPaperDedicatedNote(${jsAttr(p.key)})">📓 専用ノートを開く/作成</button>
           </div>
-          ${backlinks.length ? `
+          ${(backlinks.length || impBacklinks.length) ? `
             <div style="display:flex; flex-wrap:wrap; gap:5px; padding-top:4px; border-top:1px dashed var(--border);">
               ${backlinks.map(n => `<button class="btn btn-xs" onclick="openNoteInStudio(${jsAttr(n.relPath)}, ${jsAttr(p.key)})">${n.isDedicated ? '📄[専用]' : '📓'} ${esc(n.title)}</button>`).join('')}
+              ${impBacklinks.map(n => `<button class="btn btn-xs" onclick="openImportedPdfInStudio(${jsAttr(n.relPath)}, ${jsAttr(p.key)})">📑 ${esc(n.title)}</button>`).join('')}
             </div>` : ''}
         </div>`;
     }).join('');
@@ -1383,25 +1548,220 @@
     if (!DriveSync.isSignedIn()) { showToast('先に Google Drive に同期してください'); return; }
     const fSel = document.getElementById('new-note-folder');
     const folders = Array.from(new Set(['', ...(appState.inkFolders || []).filter(d => d !== '_Papers' && !d.startsWith('_Papers/'))])).sort((a, b) => a.localeCompare(b, 'ja'));
-    fSel.innerHTML = folders.map(f => `<option value="${esc(f)}" ${f === appState.shelfFolder ? 'selected' : ''}>${f === '' ? '(ルート直下)' : f}</option>`).join('');
+    const preselect = (appState.shelfFolderRoot !== 'imported' && appState.shelfFolder !== '__ROOT__') ? appState.shelfFolder : '';
+    fSel.innerHTML = folders.map(f => `<option value="${esc(f)}" ${f === preselect ? 'selected' : ''}>${f === '' ? '(ルート直下)' : esc(f)}</option>`).join('');
     const rSel = document.getElementById('new-note-ref');
     rSel.innerHTML = '<option value="">（なし / 後で追加）</option>' + (appState.papers || []).map(p => `<option value="${esc(p.key)}">${esc(p.key)} — ${esc((p.title || '').slice(0, 50))}</option>`).join('');
     document.getElementById('new-note-title').value = '';
     openModal('modal-new-note');
   }
 
-  async function promptNewFolder() {
+  function sanitizePdfFilename(rawName) {
+    const cleaned = String(rawName || '').trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    const stem = cleaned.replace(/\.pdf$/i, '').trim() || 'document';
+    return { stem, fileName: `${stem}.pdf` };
+  }
+
+  function openImportPdfModal() {
     if (!DriveSync.isSignedIn()) { showToast('先に Google Drive に同期してください'); return; }
-    const name = prompt('作成する階層フォルダ名（例: 研究テーマA/理論導出）:');
+    const rootDir = appState.importedRootDir || Core.IMPORTED_ROOT_DIR || '05_Imported_PDFs';
+    const rt = document.getElementById('import-root-title');
+    if (rt) rt.textContent = rootDir;
+    const rl = document.getElementById('import-root-label');
+    if (rl) rl.textContent = rootDir;
+
+    const fSel = document.getElementById('import-pdf-folder');
+    const folders = Array.from(new Set(['', ...(appState.importedFolders || [])])).sort((a, b) => a.localeCompare(b, 'ja'));
+    const preselect = (appState.shelfFolderRoot === 'imported' && appState.shelfFolder !== '__ROOT__') ? appState.shelfFolder : '';
+    fSel.innerHTML = folders.map(f => `<option value="${esc(f)}" ${f === preselect ? 'selected' : ''}>${f === '' ? '(ルート直下)' : esc(f)}</option>`).join('');
+
+    const rSel = document.getElementById('import-pdf-ref');
+    rSel.innerHTML = '<option value="">（なし / 後で追加）</option>' + (appState.papers || []).map(p => `<option value="${esc(p.key)}">${esc(p.key)} — ${esc((p.title || '').slice(0, 50))}</option>`).join('');
+
+    const fInp = document.getElementById('import-pdf-files');
+    if (fInp) fInp.value = '';
+    const titleInp = document.getElementById('import-pdf-title');
+    if (titleInp) { titleInp.value = ''; titleInp.disabled = false; titleInp.placeholder = '未入力ならファイル名を使用'; }
+    const tagsInp = document.getElementById('import-pdf-tags');
+    if (tagsInp) tagsInp.value = '';
+    const sumEl = document.getElementById('import-pdf-summary');
+    if (sumEl) sumEl.textContent = 'ファイル未選択';
+    const openAfter = document.getElementById('import-pdf-open-after');
+    if (openAfter) openAfter.checked = true;
+
+    openModal('modal-import-pdf');
+  }
+
+  function onImportPdfFilesChange() {
+    const inp = document.getElementById('import-pdf-files');
+    const sumEl = document.getElementById('import-pdf-summary');
+    const titleInp = document.getElementById('import-pdf-title');
+    const files = Array.from((inp && inp.files) || []);
+    if (files.length === 0) {
+      if (sumEl) sumEl.textContent = 'ファイル未選択';
+      if (titleInp) { titleInp.disabled = false; titleInp.placeholder = '未入力ならファイル名を使用'; }
+      return;
+    }
+    const totalBytes = files.reduce((acc, f) => acc + (f.size || 0), 0);
+    if (sumEl) {
+      sumEl.textContent = `${files.length} 件選択中（合計 ${formatFileSize(totalBytes) || '0 B'}）`;
+    }
+    if (titleInp) {
+      if (files.length > 1) {
+        titleInp.value = '';
+        titleInp.disabled = true;
+        titleInp.placeholder = '複数選択時は各ファイル名を使用します';
+      } else {
+        titleInp.disabled = false;
+        titleInp.placeholder = '未入力ならファイル名を使用';
+      }
+    }
+  }
+
+  async function importSelectedPdfs() {
+    if (!DriveSync.isSignedIn()) { showToast('先に Google Drive に同期してください'); return; }
+    const inp = document.getElementById('import-pdf-files');
+    const files = Array.from((inp && inp.files) || []);
+    if (files.length === 0) { showToast('PDF ファイルを選択してください'); return; }
+
+    const rootDir = appState.importedRootDir || Core.IMPORTED_ROOT_DIR || '05_Imported_PDFs';
+    const folder = document.getElementById('import-pdf-folder').value || '';
+    const customTitle = (document.getElementById('import-pdf-title').value || '').trim();
+    const tags = Core.parseTagList(document.getElementById('import-pdf-tags').value || '');
+    const refKey = document.getElementById('import-pdf-ref').value || '';
+    const collisionPolicy = document.getElementById('import-pdf-collision').value || 'rename';
+    const openAfter = Boolean(document.getElementById('import-pdf-open-after').checked);
+    const isSingle = files.length === 1;
+
+    const baseDir = folder ? `${rootDir}/${folder}` : rootDir;
+    const reservedPaths = new Set((appState.allImportedFiles || []).map(f => Core.normalizeRelPath(f.relPath)));
+    const existsPath = async (rel) => {
+      if (reservedPaths.has(Core.normalizeRelPath(rel))) return true;
+      const fid = await DriveSync.findFileIdByPathNoCreate(rel);
+      return Boolean(fid);
+    };
+    const pickUniquePath = async (stem) => {
+      let n = 1;
+      while (n < 1000) {
+        const candidateName = `${stem} (${n}).pdf`;
+        const candidateRel = `${baseDir}/${candidateName}`;
+        if (!(await existsPath(candidateRel))) return { fileName: candidateName, relPath: candidateRel };
+        n++;
+      }
+      const ts = Date.now();
+      return { fileName: `${stem}_${ts}.pdf`, relPath: `${baseDir}/${stem}_${ts}.pdf` };
+    };
+
+    closeModal('modal-import-pdf');
+    let importedCount = 0;
+    let skippedCount = 0;
+    let lastRelPath = '';
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const isPdf = (file.type === 'application/pdf') || file.name.toLowerCase().endsWith('.pdf');
+        if (!isPdf) {
+          skippedCount++;
+          continue;
+        }
+        setSyncPill(`PDF取込中 (${i + 1}/${files.length})...`, 'warn');
+        const { stem, fileName } = sanitizePdfFilename(file.name);
+        let targetName = fileName;
+        let targetRel = `${baseDir}/${targetName}`;
+
+        if (await existsPath(targetRel)) {
+          if (collisionPolicy === 'rename') {
+            const unique = await pickUniquePath(stem);
+            targetName = unique.fileName;
+            targetRel = unique.relPath;
+          } else if (collisionPolicy === 'ask') {
+            const overwrite = confirm(`「${targetName}」は既に存在します。\nOK: 上書き保存 / キャンセル: 連番を付けて別名保存`);
+            if (!overwrite) {
+              const unique = await pickUniquePath(stem);
+              targetName = unique.fileName;
+              targetRel = unique.relPath;
+            }
+          }
+        }
+
+        const buf = await file.arrayBuffer();
+        await DriveSync.uploadFileByPath(targetRel, buf, 'application/pdf');
+        reservedPaths.add(Core.normalizeRelPath(targetRel));
+
+        const displayTitle = (isSingle && customTitle) ? customTitle : targetName.replace(/\.pdf$/i, '');
+        const _existingMeta = Core.getNoteMeta(appState.notesMeta, targetRel);
+        const _mergedTags = Array.from(new Set([...(_existingMeta.tags || []), ...(tags || [])]));
+        Core.upsertNoteMeta(appState.notesMeta, targetRel, {
+          title: displayTitle,
+          kind: 'imported',
+          tags: _mergedTags
+        });
+        if (tags.length === 0) {
+          const existingMeta = Core.getNoteMeta(appState.notesMeta, targetRel);
+          Core.upsertNoteMeta(appState.notesMeta, targetRel, { title: displayTitle, kind: 'imported', tags: existingMeta.tags });
+        }
+        if (refKey) Core.addNoteReference(appState.notesMeta, targetRel, refKey, '', '');
+
+        const existingIdx = appState.allImportedFiles.findIndex(f => f.relPath === targetRel);
+        const rec = { name: targetName, relPath: targetRel, folder, size: buf.byteLength, mtime: Date.now() };
+        if (existingIdx >= 0) appState.allImportedFiles[existingIdx] = rec;
+        else appState.allImportedFiles.unshift(rec);
+
+        lastRelPath = targetRel;
+        importedCount++;
+      }
+
+      if (importedCount > 0) {
+        await saveNotesMetaToDrive();
+        appState.allImportedFiles.sort((a, b) => a.relPath.localeCompare(b.relPath, 'ja'));
+        refreshRefPaperPicker();
+        renderNotesShelf();
+        renderPapersList();
+      }
+      setSyncPill('同期済', 'ok');
+      const skipMsg = skippedCount ? `（非PDF ${skippedCount}件スキップ）` : '';
+      showToast(`${importedCount} 件の PDF を取り込みました${skipMsg}`);
+
+      if (isSingle && openAfter && lastRelPath) {
+        await openImportedPdfInStudio(lastRelPath, refKey);
+      }
+    } catch (err) {
+      console.error(err);
+      setSyncPill('取込エラー', '');
+      showToast('PDF取り込みエラー: ' + err.message);
+      if (importedCount > 0) {
+        try { await saveNotesMetaToDrive(); } catch (_) {}
+        refreshRefPaperPicker();
+        renderNotesShelf();
+      }
+    }
+  }
+
+  async function promptNewFolder(rootKind) {
+    if (!DriveSync.isSignedIn()) { showToast('先に Google Drive に同期してください'); return; }
+    const targetKind = (rootKind === 'imported' || rootKind === 'ink')
+      ? rootKind
+      : ((appState.shelfKind === 'imported' || appState.shelfFolderRoot === 'imported') ? 'imported' : 'ink');
+    const rootDir = targetKind === 'imported'
+      ? (appState.importedRootDir || Core.IMPORTED_ROOT_DIR || '05_Imported_PDFs')
+      : '03_Handwritten_Notes';
+    const label = targetKind === 'imported' ? '取り込みPDF' : '手書きノート';
+    const name = prompt(`${label}用フォルダを作成（${rootDir}/ 配下・例: 講義/流体力学）:`);
     if (!name || !name.trim()) return;
-    const clean = name.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const clean = name.trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean) return;
     try {
       setSyncPill('フォルダ作成中...', 'warn');
-      await DriveSync.ensureFolderPath('03_Handwritten_Notes/' + clean);
-      if (!appState.inkFolders.includes(clean)) appState.inkFolders.push(clean);
+      await DriveSync.ensureFolderPath(`${rootDir}/${clean}`);
+      const list = targetKind === 'imported' ? appState.importedFolders : appState.inkFolders;
+      if (!list.includes(clean)) {
+        list.push(clean);
+        list.sort((a, b) => a.localeCompare(b, 'ja'));
+      }
       renderNotesShelf();
       setSyncPill('同期済', 'ok');
-      showToast(`フォルダ「${clean}」を作成しました`);
+      showToast(`${label}フォルダ「${clean}」を作成しました`);
     } catch (err) { showToast('フォルダ作成エラー: ' + err.message); }
   }
 
@@ -1476,9 +1836,10 @@
     }
     bar.innerHTML = appState.openTabs.map(t => {
       const isAct = t.key === appState.activeTabKey;
-      const icon = t.type === 'annot' ? '🖍' : '📓';
+      const icon = t.type === 'annot' ? '🖍' : (t.type === 'imported' ? '📑' : '📓');
       const tip = t.tooltip || t.title;
-      const cls = ['gn-doc-tab', t.type === 'annot' ? 'is-annot' : '', isAct ? 'active' : '', t.dirty ? 'dirty' : '']
+      const typeCls = t.type === 'annot' ? 'is-annot' : (t.type === 'imported' ? 'is-imported' : '');
+      const cls = ['gn-doc-tab', typeCls, isAct ? 'active' : '', t.dirty ? 'dirty' : '']
         .filter(Boolean).join(' ');
       return `
         <div class="${cls}" role="presentation">
@@ -1567,6 +1928,9 @@
     }
     if (tab.type === 'annot') {
       return await openPaperAnnotStudio(tab.paperKey, opts);
+    }
+    if (tab.type === 'imported') {
+      return await openImportedPdfInStudio(tab.relPath, tab.autoRefPaperKey, opts);
     }
     return await openNoteInStudio(tab.relPath, tab.autoRefPaperKey, opts);
   }
@@ -1687,6 +2051,56 @@
     }
   }
 
+  async function openImportedPdfInStudio(relPath, autoRefPaperKey, opts = {}) {
+    const tabKey = 'doc:' + relPath;
+    if (tabKey === appState.activeTabKey && appState.activeDoc) {
+      switchTab('studio');
+      if (autoRefPaperKey) document.getElementById('ref-paper-picker').value = autoRefPaperKey;
+      return true;
+    }
+    if (!opts.skipDirtyConfirm && !confirmLeaveActiveTabIfDirty(tabKey)) return false;
+
+    const reqId = ++openRequestSeq;
+    ensureEngines();
+    const meta = Core.getNoteMeta(appState.notesMeta, relPath);
+    const title = meta.title || relPath.split('/').pop().replace(/\.pdf$/i, '');
+    try {
+      setSyncPill('PDF読込中...', 'warn');
+      const buf = await DriveSync.downloadArrayBufferByPath(relPath);
+      if (reqId !== openRequestSeq) return false;
+
+      const prevTab = getActiveTab();
+      if (prevTab && prevTab.key !== tabKey) prevTab.dirty = false;
+
+      appState.activeDoc = { type: 'imported', relPath, template: meta.template || 'blank', title };
+      upsertOpenTab({
+        key: tabKey,
+        type: 'imported',
+        relPath,
+        template: appState.activeDoc.template,
+        title,
+        tooltip: `${title} (${relPath})`,
+        autoRefPaperKey: autoRefPaperKey || ''
+      });
+      switchTab('studio');
+      document.getElementById('studio-doc-title').textContent = '📑 ' + title;
+      document.getElementById('btn-add-page').style.display = '';
+      await appState.mainEngine.loadPdfBytes(buf, false, { hasExternalCleanBase: false });
+      if (reqId !== openRequestSeq) return false;
+      setSyncPill('読込完了', 'ok');
+      renderStudioRefDrawer();
+      const firstRef = autoRefPaperKey || (meta.refs[0] && meta.refs[0].key) || '';
+      if (firstRef) document.getElementById('ref-paper-picker').value = firstRef;
+      return true;
+    } catch (err) {
+      if (reqId === openRequestSeq) {
+        setSyncPill('読込エラー', '');
+        showToast('取り込みPDF読込エラー: ' + err.message);
+      }
+      return false;
+    }
+  }
+
   async function openPaperAnnotStudio(paperKey, opts = {}) {
     const p = appState.paperMap.get(paperKey);
     if (!p) return false;
@@ -1779,6 +2193,12 @@
       if (appState.activeDoc.type === 'annot' && appState.activeDoc.paperKey) {
         const p = appState.paperMap.get(appState.activeDoc.paperKey);
         if (p) { p.exists.annot = true; p.files.annot = appState.activeDoc.relPath; }
+      } else if (appState.activeDoc.type === 'imported') {
+        const item = appState.allImportedFiles.find(f => f.relPath === appState.activeDoc.relPath);
+        if (item) { item.size = pdfBytes.byteLength; item.mtime = Date.now(); }
+      } else if (appState.activeDoc.type === 'note') {
+        const item = appState.allInkFiles.find(f => f.relPath === appState.activeDoc.relPath);
+        if (item) { item.size = pdfBytes.byteLength; item.mtime = Date.now(); }
       }
       appState.mainEngine.markDirty(false);
       setSyncPill('Drive保存完了', 'ok');
@@ -1895,19 +2315,43 @@
   function refreshRefPaperPicker() {
     const sel = document.getElementById('ref-paper-picker');
     if (!sel) return;
-    sel.innerHTML = '<option value="">-- 参照論文を選択 --</option>' + (appState.papers || [])
+    const prevVal = sel.value;
+    const paperOpts = (appState.papers || [])
       .filter(p => p.exists.annot || p.exists.orig)
       .map(p => `<option value="${esc(p.key)}">${esc(p.key)} — ${esc((p.title || '').slice(0, 45))}</option>`)
       .join('');
+    const impOpts = (appState.allImportedFiles || [])
+      .map(f => {
+        const m = Core.getNoteMeta(appState.notesMeta, f.relPath);
+        const label = m.title || f.name.replace(/\.pdf$/i, '');
+        return `<option value="${esc('doc::' + f.relPath)}">${esc(label.slice(0, 48))}</option>`;
+      })
+      .join('');
+
+    sel.innerHTML = '<option value="">-- 参照PDFを選択 --</option>'
+      + (paperOpts ? `<optgroup label="📚 文献 PDF">${paperOpts}</optgroup>` : '')
+      + (impOpts ? `<optgroup label="📑 取り込み PDF">${impOpts}</optgroup>` : '');
+    if (prevVal) sel.value = prevVal;
   }
 
-  async function loadReferencePaperPdf(paperKey) {
-    if (!paperKey) return;
-    const p = appState.paperMap.get(paperKey);
+  async function loadReferencePaperPdf(pickerValue) {
+    if (!pickerValue) return;
+    ensureEngines();
+    if (pickerValue.startsWith('doc::')) {
+      const rel = pickerValue.slice(5);
+      const m = Core.getNoteMeta(appState.notesMeta, rel);
+      const title = m.title || rel.split('/').pop().replace(/\.pdf$/i, '');
+      document.getElementById('ref-pane-title').textContent = '📑 ' + title.slice(0, 26);
+      try {
+        const buf = await DriveSync.downloadArrayBufferByPath(rel);
+        await appState.refEngine.loadPdfBytes(buf, false);
+      } catch (err) { showToast('参照PDF読込エラー: ' + err.message); }
+      return;
+    }
+    const p = appState.paperMap.get(pickerValue);
     if (!p) return;
     const rel = p.exists.annot ? p.files.annot : p.files.orig;
     if (!rel) { showToast('この論文には PDF が登録されていません'); return; }
-    ensureEngines();
     document.getElementById('ref-pane-title').textContent = '📄 ' + p.key;
     try {
       const buf = await DriveSync.downloadArrayBufferByPath(rel);
@@ -1917,19 +2361,24 @@
 
   function renderStudioRefDrawer() {
     const el = document.getElementById('studio-ref-drawer');
-    if (!appState.activeDoc || appState.activeDoc.type !== 'note') {
-      el.innerHTML = '<div style="font-size:12px; color:var(--muted);">手書きノートを開いているときに、ノート情報・フォルダ移動・参考文献の紐づけを行えます。</div>';
+    if (!isMetaEditableDoc(appState.activeDoc)) {
+      el.innerHTML = '<div style="font-size:12px; color:var(--muted);">手書きノートまたは取り込みPDFを開いているときに、詳細情報・フォルダ移動・タグ管理・参考文献の紐づけを行えます。</div>';
       return;
     }
+    const isImp = appState.activeDoc.type === 'imported';
     const rel = appState.activeDoc.relPath;
     const meta = Core.getNoteMeta(appState.notesMeta, rel);
-    const curFolder = Core.getNoteFolderPath(rel);
-    const isDed = Core.isPaperDedicatedNote(rel);
-    const allFolders = Array.from(new Set([
-      '',
-      ...(appState.inkFolders || []).filter(d => d !== '_Papers' && !d.startsWith('_Papers/')),
-      ...(isDed ? ['_Papers'] : [])
-    ])).sort((a, b) => a.localeCompare(b, 'ja'));
+    const curFolder = isImp
+      ? Core.getImportedFolderPath(rel, appState.importedRootDir)
+      : Core.getNoteFolderPath(rel);
+    const isDed = !isImp && Core.isPaperDedicatedNote(rel);
+    const allFolders = isImp
+      ? Array.from(new Set(['', ...(appState.importedFolders || [])])).sort((a, b) => a.localeCompare(b, 'ja'))
+      : Array.from(new Set([
+          '',
+          ...(appState.inkFolders || []).filter(d => d !== '_Papers' && !d.startsWith('_Papers/')),
+          ...(isDed ? ['_Papers'] : [])
+        ])).sort((a, b) => a.localeCompare(b, 'ja'));
 
     const linked = new Set((meta.refs || []).map(r => r.key.toLowerCase()));
     const opts = (appState.papers || []).filter(p => !linked.has(p.key.toLowerCase()))
@@ -1937,7 +2386,7 @@
 
     el.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <strong>📓 ノート詳細</strong>
+        <strong>${isImp ? '📑 取り込みPDF詳細' : '📓 ノート詳細'}</strong>
         <div style="display:flex; gap:6px;">
           <button class="btn btn-xs ${meta.starred ? 'btn-primary' : ''}" onclick="toggleStudioStar()">${meta.starred ? '★ お気に入り' : '☆ お気に入り'}</button>
           <button class="btn btn-xs" onclick="toggleRefDrawer()">✕</button>
@@ -1948,7 +2397,7 @@
         <div style="font-size:11px; color:var(--muted); word-break:break-all;">${esc(rel)}</div>
         <div style="display:flex; gap:6px;">
           <select class="select-input" id="drawer-move-folder" style="flex:1; padding:5px 8px; font-size:12px;">
-            ${allFolders.map(d => `<option value="${esc(d)}" ${d === curFolder ? 'selected' : ''}>${d === '' ? '(ルート直下)' : d}</option>`).join('')}
+            ${allFolders.map(d => `<option value="${esc(d)}" ${d === curFolder ? 'selected' : ''}>${d === '' ? '(ルート直下)' : esc(d)}</option>`).join('')}
           </select>
           <button class="btn btn-xs" onclick="moveStudioNote()">移動</button>
         </div>
@@ -1991,62 +2440,88 @@
   }
 
   async function toggleStudioStar() {
-    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    if (!isMetaEditableDoc(appState.activeDoc)) return;
     const rel = appState.activeDoc.relPath;
     const cur = Core.getNoteMeta(appState.notesMeta, rel);
-    Core.upsertNoteMeta(appState.notesMeta, rel, { starred: !cur.starred });
+    const patch = { starred: !cur.starred };
+    if (appState.activeDoc.type === 'imported') patch.kind = 'imported';
+    Core.upsertNoteMeta(appState.notesMeta, rel, patch);
     renderStudioRefDrawer();
     await saveNotesMetaToDrive();
   }
 
   async function addStudioTag() {
-    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    if (!isMetaEditableDoc(appState.activeDoc)) return;
     const inp = document.getElementById('drawer-tag-inp');
     if (!inp || !inp.value.trim()) return;
     const rel = appState.activeDoc.relPath;
     const cur = Core.getNoteMeta(appState.notesMeta, rel);
     const next = Array.from(new Set([...(cur.tags || []), ...Core.parseTagList(inp.value)]));
-    Core.upsertNoteMeta(appState.notesMeta, rel, { tags: next });
+    const patch = { tags: next };
+    if (appState.activeDoc.type === 'imported') patch.kind = 'imported';
+    Core.upsertNoteMeta(appState.notesMeta, rel, patch);
     renderStudioRefDrawer();
     await saveNotesMetaToDrive();
   }
 
   async function removeStudioTag(tag) {
-    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    if (!isMetaEditableDoc(appState.activeDoc)) return;
     const rel = appState.activeDoc.relPath;
     const cur = Core.getNoteMeta(appState.notesMeta, rel);
-    Core.upsertNoteMeta(appState.notesMeta, rel, { tags: (cur.tags || []).filter(t => t !== tag) });
+    const patch = { tags: (cur.tags || []).filter(t => t !== tag) };
+    if (appState.activeDoc.type === 'imported') patch.kind = 'imported';
+    Core.upsertNoteMeta(appState.notesMeta, rel, patch);
     renderStudioRefDrawer();
     await saveNotesMetaToDrive();
   }
 
   async function moveStudioNote() {
-    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    if (!isMetaEditableDoc(appState.activeDoc)) return;
     const sel = document.getElementById('drawer-move-folder');
     if (!sel) return;
+    const isImp = appState.activeDoc.type === 'imported';
+    const rootDir = isImp
+      ? (appState.importedRootDir || Core.IMPORTED_ROOT_DIR || '05_Imported_PDFs')
+      : Core.INK_ROOT_DIR;
     const oldRel = appState.activeDoc.relPath;
+    const curFolder = isImp
+      ? Core.getImportedFolderPath(oldRel, rootDir)
+      : Core.getNoteFolderPath(oldRel);
     const dstSub = sel.value;
+    if (dstSub === curFolder) {
+      showToast('同じフォルダです');
+      return;
+    }
     try {
-      setSyncPill('ノート移動中...', 'warn');
-      const res = await DriveSync.moveFileByPath(oldRel, dstSub, '');
+      setSyncPill(isImp ? 'PDF移動中...' : 'ノート移動中...', 'warn');
+      const res = await DriveSync.moveFileByPath(oldRel, dstSub, '', rootDir);
       if (res.newPath && res.newPath !== oldRel) {
         Core.moveNoteMetaPath(appState.notesMeta, oldRel, res.newPath);
         await saveNotesMetaToDrive();
         appState.activeDoc.relPath = res.newPath;
-        const tab = appState.openTabs.find(t => t.key === 'note:' + oldRel);
+        const tabPrefix = isImp ? 'doc:' : 'note:';
+        const tab = appState.openTabs.find(t => t.key === tabPrefix + oldRel);
         if (tab) {
           tab.relPath = res.newPath;
-          tab.key = 'note:' + res.newPath;
-          if (appState.activeTabKey === 'note:' + oldRel) appState.activeTabKey = tab.key;
+          tab.key = tabPrefix + res.newPath;
+          if (isImp) tab.tooltip = `${tab.title} (${res.newPath})`;
+          if (appState.activeTabKey === tabPrefix + oldRel) appState.activeTabKey = tab.key;
           renderStudioTabs();
         }
-        const item = appState.allInkFiles.find(f => f.relPath === oldRel);
+        const list = isImp ? appState.allImportedFiles : appState.allInkFiles;
+        const item = list.find(f => f.relPath === oldRel);
         if (item) { item.relPath = res.newPath; item.folder = dstSub; }
+        list.sort((a, b) => a.relPath.localeCompare(b.relPath, 'ja'));
+        if (isImp) refreshRefPaperPicker();
       }
       renderStudioRefDrawer();
+      renderNotesShelf();
       setSyncPill('同期済', 'ok');
-      showToast('ノートを移動しました');
-    } catch (err) { showToast('移動エラー: ' + err.message); }
+      showToast(isImp ? '取り込みPDFを移動しました' : 'ノートを移動しました');
+    } catch (err) {
+      setSyncPill('移動エラー', '');
+      showToast('移動エラー: ' + err.message);
+    }
   }
 
   async function openRefInLeftPane(paperKey) {
@@ -2056,11 +2531,14 @@
   }
 
   async function addStudioRef() {
-    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    if (!isMetaEditableDoc(appState.activeDoc)) return;
     const key = document.getElementById('drawer-ref-sel').value;
     if (!key) return;
     const pg = document.getElementById('drawer-ref-page').value;
     const nt = document.getElementById('drawer-ref-note').value;
+    if (appState.activeDoc.type === 'imported') {
+      Core.upsertNoteMeta(appState.notesMeta, appState.activeDoc.relPath, { kind: 'imported' });
+    }
     Core.addNoteReference(appState.notesMeta, appState.activeDoc.relPath, key, pg, nt);
     renderStudioRefDrawer();
     await saveNotesMetaToDrive();
@@ -2068,7 +2546,7 @@
   }
 
   async function removeStudioRef(paperKey) {
-    if (!appState.activeDoc || appState.activeDoc.type !== 'note') return;
+    if (!isMetaEditableDoc(appState.activeDoc)) return;
     Core.removeNoteReference(appState.notesMeta, appState.activeDoc.relPath, paperKey);
     renderStudioRefDrawer();
     await saveNotesMetaToDrive();
