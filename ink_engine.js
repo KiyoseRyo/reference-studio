@@ -1,9 +1,11 @@
 // =========================================================================
-// ReferenceStudio v3.3 - ベクター手書き & PDF 書き込みエンジン
-// - PDF.js (表示・遅延HDダブルバッファ) + 2層 SVG ベクター
+// ReferenceStudio v3.4 - ベクター手書き & PDF 書き込みエンジン
+// - PDF.js (表示・遅延HDダブルバッファ・テキスト選択層) + 2層 SVG ベクター
 // - One-Euro 2D + Centripetal Catmull-Rom 補間
-// - GoodNotes風 長押し図形スナップ（直線・平行スナップ・円/楕円・四角形）
+// - GoodNotes風 長押し図形スナップ（直線・平行スナップ・円/楕円・四角形・三角形）
+// - SVG <g> transform 投げ縄（移動・4隅リサイズ・複製・削除・Undo対応）
 // - Apple Pencil専用描画 + 指1本スクロール + 2本指ピンチズーム + 2本指タップUndo
+// - ストローク消去専用消しゴム + PDFテキストハイライト/コメント
 // - 再編集可能な真のベクターPDF保存（EmbeddedFiles: JSON + Clean Base PDF）
 // =========================================================================
 (function (global) {
@@ -13,6 +15,7 @@
   const STATE_ATTACHMENT_NAME = 'pdf_studio_pro_state.json';
   const BASE_PDF_ATTACHMENT_NAME = 'refstudio_clean_base.pdf';
   const MAX_EMBEDDED_BASE_BYTES = 12 * 1024 * 1024; // 12MB (外部原本がある論文PDFの肥大化防止)
+  const MAX_UNDO = 35;
 
   const TEMPLATES = {
     grid:  { name: '5mm 方眼',     bg: '#ffffff', line: '#e2e8f0', step: 5 * 72 / 25.4 },
@@ -304,7 +307,7 @@
     if (stroke.shapeType === 'line') {
       return buildPolylineSvgPathD(stroke.points, false);
     }
-    if (stroke.shapeType === 'rect' || stroke.shapeType === 'ellipse') {
+    if (stroke.shapeType === 'rect' || stroke.shapeType === 'ellipse' || stroke.shapeType === 'triangle') {
       return buildPolylineSvgPathD(stroke.points, true);
     }
     return buildCapsuleSvgPathD(stroke.points, stroke.tool === 'highlighter');
@@ -368,6 +371,60 @@
       { x: minX, y: maxY },
       { x: minX, y: minY }
     ];
+  }
+
+  function buildTrianglePoints(v0, v1, v2) {
+    return [
+      { x: v0.x, y: v0.y },
+      { x: v1.x, y: v1.y },
+      { x: v2.x, y: v2.y },
+      { x: v0.x, y: v0.y }
+    ];
+  }
+
+  function triangleArea2(a, b, c) {
+    return Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  }
+
+  function fitInscribedTriangle(points, cx, cy) {
+    if (!points || points.length < 3) return null;
+    // 1. 重心から最も遠い点を v0
+    let v0 = points[0], bestD = -1;
+    for (let i = 0; i < points.length; i++) {
+      const d = distSq(points[i].x, points[i].y, cx, cy);
+      if (d > bestD) { bestD = d; v0 = points[i]; }
+    }
+    // 2. v0 から最も遠い点を v1
+    let v1 = points[0]; bestD = -1;
+    for (let i = 0; i < points.length; i++) {
+      const d = distSq(points[i].x, points[i].y, v0.x, v0.y);
+      if (d > bestD) { bestD = d; v1 = points[i]; }
+    }
+    // 3. 三角形面積が最大になる点を v2
+    let v2 = points[0], bestA = -1;
+    for (let i = 0; i < points.length; i++) {
+      const a = triangleArea2(v0, v1, points[i]);
+      if (a > bestA) { bestA = a; v2 = points[i]; }
+    }
+    // 4. 2パス反復で最大面積三角形を精密化
+    for (let iter = 0; iter < 2; iter++) {
+      bestA = -1;
+      for (let i = 0; i < points.length; i++) {
+        const a = triangleArea2(points[i], v1, v2);
+        if (a > bestA) { bestA = a; v0 = points[i]; }
+      }
+      bestA = -1;
+      for (let i = 0; i < points.length; i++) {
+        const a = triangleArea2(v0, points[i], v2);
+        if (a > bestA) { bestA = a; v1 = points[i]; }
+      }
+      bestA = -1;
+      for (let i = 0; i < points.length; i++) {
+        const a = triangleArea2(v0, v1, points[i]);
+        if (a > bestA) { bestA = a; v2 = points[i]; }
+      }
+    }
+    return [v0, v1, v2];
   }
 
   function snapLineEndpoint(anchor, target, existingSegments) {
@@ -451,7 +508,7 @@
     const bh = maxY - minY;
     if (Math.max(bw, bh) < 14 || pathLength < 16) return null;
 
-    // 1. 閉図形判定（円/楕円・四角形：ペン専用）
+    // 1. 閉図形判定（円/楕円・三角形・四角形：ペン専用）
     if (!isHighlighter &&
         points.length >= 6 &&
         startEndDist < Math.max(28, pathLength * 0.28) &&
@@ -461,6 +518,7 @@
       const cy = (minY + maxY) / 2;
       const rx = bw / 2;
       const ry = bh / 2;
+      const scaleR = Math.max(1, (rx + ry) * 0.5);
 
       let ellipseErr = 0;
       let rectErr = 0;
@@ -478,7 +536,51 @@
       const meanEllipse = ellipseErr / n;
       const meanRect = rectErr / n;
 
-      if (meanEllipse < 0.22 && meanEllipse <= meanRect) {
+      // 三角形フィット評価
+      let meanTri = Infinity;
+      let triVerts = null;
+      const fitted = fitInscribedTriangle(points, cx, cy);
+      if (fitted) {
+        const [v0, v1, v2] = fitted;
+        const e01 = Math.hypot(v1.x - v0.x, v1.y - v0.y);
+        const e12 = Math.hypot(v2.x - v1.x, v2.y - v1.y);
+        const e20 = Math.hypot(v0.x - v2.x, v0.y - v2.y);
+        const triArea = triangleArea2(v0, v1, v2) * 0.5;
+        const minEdge = Math.min(e01, e12, e20);
+        const maxSide = Math.max(bw, bh);
+        if (minEdge > maxSide * 0.28 && triArea > bw * bh * 0.16) {
+          let triErrSum = 0;
+          let hit0 = 0, hit1 = 0, hit2 = 0;
+          const edgeHitTolSq = (scaleR * 0.25) * (scaleR * 0.25);
+          for (let i = 0; i < n; i++) {
+            const p = points[i];
+            const d0 = distToSegmentSq(p.x, p.y, v0.x, v0.y, v1.x, v1.y);
+            const d1 = distToSegmentSq(p.x, p.y, v1.x, v1.y, v2.x, v2.y);
+            const d2 = distToSegmentSq(p.x, p.y, v2.x, v2.y, v0.x, v0.y);
+            const dm = Math.min(d0, d1, d2);
+            if (dm <= edgeHitTolSq) {
+              if (dm === d0) hit0++;
+              else if (dm === d1) hit1++;
+              else hit2++;
+            }
+            triErrSum += Math.sqrt(dm) / scaleR;
+          }
+          if (hit0 >= 2 && hit1 >= 2 && hit2 >= 2) {
+            meanTri = triErrSum / n;
+            triVerts = fitted;
+          }
+        }
+      }
+
+      // 3候補から最小誤差の図形を選択
+      const candidates = [];
+      if (meanEllipse < 0.22) candidates.push({ kind: 'ellipse', err: meanEllipse });
+      if (triVerts && meanTri < 0.21) candidates.push({ kind: 'triangle', err: meanTri });
+      if (meanRect < 0.24) candidates.push({ kind: 'rect', err: meanRect });
+      candidates.sort((a, b) => a.err - b.err);
+
+      const best = candidates[0];
+      if (best && best.kind === 'ellipse') {
         const isCircle = Math.abs(rx - ry) / Math.max(rx, ry) < 0.12;
         const frx = isCircle ? (rx + ry) / 2 : rx;
         const fry = isCircle ? (rx + ry) / 2 : ry;
@@ -498,7 +600,30 @@
         };
       }
 
-      if (meanRect < 0.24) {
+      if (best && best.kind === 'triangle') {
+        const [v0, v1, v2] = triVerts;
+        const gx = (v0.x + v1.x + v2.x) / 3;
+        const gy = (v0.y + v1.y + v2.y) / 3;
+        return {
+          shapeType: 'triangle',
+          lineJoin: 'miter',
+          closed: true,
+          points: buildTrianglePoints(v0, v1, v2),
+          label: '△ 三角形',
+          meta: {
+            center: { x: gx, y: gy },
+            relVerts: [
+              { x: v0.x - gx, y: v0.y - gy },
+              { x: v1.x - gx, y: v1.y - gy },
+              { x: v2.x - gx, y: v2.y - gy }
+            ],
+            initDist: Math.max(8, Math.hypot(last.x - gx, last.y - gy)),
+            initAngle: Math.atan2(last.y - gy, last.x - gx)
+          }
+        };
+      }
+
+      if (best && best.kind === 'rect') {
         let rMinX = minX, rMaxX = maxX, rMinY = minY, rMaxY = maxY;
         const isSquare = Math.abs(bw - bh) / Math.max(bw, bh) < 0.10;
         if (isSquare) {
@@ -560,81 +685,34 @@
     return null;
   }
 
-  // ===== 部分消去: ポリラインを円 (cx, cy, r) の外側だけへ分割 =====
-  function splitPolylineByCircle(points, cx, cy, r) {
-    const r2 = r * r;
-    if (points.length === 1) {
-      return distSq(cx, cy, points[0].x, points[0].y) <= r2
-        ? { changed: true, fragments: [] }
-        : { changed: false, fragments: [points] };
+  function pointInPolygon(x, y, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = ((yi > y) !== (yj > y)) &&
+        (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi);
+      if (intersect) inside = !inside;
     }
-    let changed = false;
-    const fragments = [];
-    let cur = distSq(cx, cy, points[0].x, points[0].y) > r2 ? [{ x: points[0].x, y: points[0].y }] : null;
-    if (cur === null) changed = true;
+    return inside;
+  }
 
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1];
-      const b = points[i];
-      const fx = a.x - cx, fy = a.y - cy;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const A = dx * dx + dy * dy;
-      const B = 2 * (fx * dx + fy * dy);
-      const C = fx * fx + fy * fy - r2;
+  function cloneStroke(s) {
+    return {
+      id: s.id,
+      tool: s.tool,
+      color: s.color,
+      width: s.width,
+      opacity: s.opacity,
+      shapeType: s.shapeType || 'free',
+      lineJoin: s.lineJoin || ((s.shapeType === 'rect' || s.shapeType === 'triangle') ? 'miter' : 'round'),
+      closed: Boolean(s.closed),
+      points: (s.points || []).map(p => ({ x: p.x, y: p.y }))
+    };
+  }
 
-      if (A < 1e-9) {
-        if (C > 0) {
-          if (!cur) cur = [{ x: a.x, y: a.y }];
-        } else {
-          changed = true;
-          if (cur && cur.length >= 2) fragments.push(cur);
-          cur = null;
-        }
-        continue;
-      }
-
-      const disc = B * B - 4 * A * C;
-      if (disc <= 0) {
-        if (C > 0) {
-          if (!cur) cur = [{ x: a.x, y: a.y }];
-          cur.push({ x: b.x, y: b.y });
-        } else {
-          changed = true;
-          if (cur && cur.length >= 2) fragments.push(cur);
-          cur = null;
-        }
-        continue;
-      }
-
-      const sq = Math.sqrt(disc);
-      const t1 = (-B - sq) / (2 * A);
-      const t2 = (-B + sq) / (2 * A);
-
-      if (t2 <= 0 || t1 >= 1) {
-        if (!cur) cur = [{ x: a.x, y: a.y }];
-        cur.push({ x: b.x, y: b.y });
-      } else {
-        changed = true;
-        if (t1 > 1e-6) {
-          const tt = Math.min(1, t1);
-          if (!cur) cur = [{ x: a.x, y: a.y }];
-          cur.push({ x: a.x + dx * tt, y: a.y + dy * tt });
-          if (cur.length >= 2) fragments.push(cur);
-          cur = null;
-        } else if (cur) {
-          if (cur.length >= 2) fragments.push(cur);
-          cur = null;
-        }
-        if (t2 < 1 - 1e-6) {
-          const tt = Math.max(0, t2);
-          cur = [{ x: a.x + dx * tt, y: a.y + dy * tt }, { x: b.x, y: b.y }];
-        } else {
-          cur = null;
-        }
-      }
-    }
-    if (cur && cur.length >= 2) fragments.push(cur);
-    return { changed, fragments };
+  function cloneStrokeList(list) {
+    return (list || []).map(cloneStroke);
   }
 
   function computeBBox(pts) {
@@ -684,6 +762,8 @@
       this.onHistoryChange = opts.onHistoryChange || (() => {});
       this.onGestureFeedback = opts.onGestureFeedback || (() => {});
       this.onRestoreWarning = opts.onRestoreWarning || (() => {});
+      this.onLassoChange = opts.onLassoChange || (() => {});
+      this.onTextCommentClick = opts.onTextCommentClick || null;
       this.readOnly = Boolean(opts.readOnly);
       this.enableUndoGesture = opts.enableUndoGesture !== undefined ? Boolean(opts.enableUndoGesture) : !this.readOnly;
 
@@ -702,16 +782,18 @@
       this.highlighterColor = '#fde047';
       this.highlighterWidth = 10.0;
       this.eraserWidth = 16;
-      this.eraserMode = 'stroke'; // 'stroke' | 'partial'
 
       this.strokesByPage = new Map();
+      this.textHighlightsByPage = new Map();
       this.undoStack = [];
       this.redoStack = [];
       this.dirty = false;
       this.stage = null;
       this.pageViews = new Map();
       this.activeDraw = null;
+      this.lassoState = null;
       this.nextStrokeId = 1;
+      this.nextHighlightId = 1;
       this._rafId = 0;
       this._renderToken = 0;
       this._hdTimer = null;
@@ -722,6 +804,7 @@
 
     setTool(t) {
       if (this.readOnly) { this.tool = 'pan'; return; }
+      if (t !== 'lasso' && this.lassoState) this.clearLasso();
       this.tool = t;
       this.hideAllEraserRings();
       this.updateCursors();
@@ -742,7 +825,6 @@
     setPenWidth(w) { const v = Number(w); if (v > 0) this.width = v; }
     setHighlighterWidth(w) { const v = Number(w); if (v > 0) this.highlighterWidth = v; }
     setEraserWidth(w) { const v = Number(w); if (v > 0) this.eraserWidth = v; }
-    setEraserMode(mode) { this.eraserMode = mode === 'partial' ? 'partial' : 'stroke'; }
 
     setScale(nextScale, focalClient = null) {
       const target = clamp(Number(nextScale) || 1.25, this.minScale, this.maxScale);
@@ -767,6 +849,14 @@
 
     _notifyHistory() {
       this.onHistoryChange(this.undoStack.length > 0, this.redoStack.length > 0);
+    }
+
+    _pushUndo(act) {
+      this.undoStack.push(act);
+      if (this.undoStack.length > MAX_UNDO) {
+        this.undoStack.splice(0, this.undoStack.length - MAX_UNDO);
+      }
+      this.redoStack = [];
     }
 
     hideAllEraserRings() {
@@ -823,6 +913,19 @@
         pv.liveSvg.setAttribute('height', h.toFixed(2));
         pv.guideSvg.setAttribute('width', w.toFixed(2));
         pv.guideSvg.setAttribute('height', h.toFixed(2));
+        if (pv.lassoSvg) {
+          pv.lassoSvg.setAttribute('width', w.toFixed(2));
+          pv.lassoSvg.setAttribute('height', h.toFixed(2));
+        }
+        if (pv.textLayer) {
+          pv.textLayer.style.transform = `scale(${this.scale})`;
+        }
+        if (pv.commentLayer) {
+          this._renderCommentPins(pv.pageNum);
+        }
+      }
+      if (this.lassoState) {
+        this._renderLassoOverlay();
       }
       if (this.stage) void this.stage.offsetLeft; // レイアウト即時確定
       if (anchor && this.pageViews.has(anchor.pageNum)) {
@@ -1215,10 +1318,13 @@
         : new Uint8Array(arrayBufferOrUint8.slice(0));
 
       this.hasExternalCleanBase = Boolean(opts.hasExternalCleanBase);
+      this.clearLasso();
       this.strokesByPage.clear();
+      this.textHighlightsByPage.clear();
       this.undoStack = [];
       this.redoStack = [];
       this.nextStrokeId = 1;
+      this.nextHighlightId = 1;
 
       let cleanBaseBytes = inputBytes;
       let restoredCount = 0;
@@ -1247,6 +1353,7 @@
               cleanBaseBytes = baseFound;
               const pagesObj = (stateJson && stateJson.pages && typeof stateJson.pages === 'object') ? stateJson.pages : {};
               let maxId = 0;
+              const usedIds = new Set();
               for (const [pgKey, arr] of Object.entries(pagesObj)) {
                 const pgNum = parseInt(pgKey, 10);
                 if (!Number.isInteger(pgNum) || pgNum < 1 || !Array.isArray(arr)) continue;
@@ -1260,18 +1367,21 @@
                     }
                   }
                   if (pts.length === 0) continue;
-                  const sid = Number.isInteger(raw.id) && raw.id > 0 ? raw.id : (++maxId);
+                  let sid = (Number.isInteger(raw.id) && raw.id > 0 && !usedIds.has(raw.id)) ? raw.id : (++maxId);
+                  while (usedIds.has(sid)) sid = ++maxId;
+                  usedIds.add(sid);
                   if (sid > maxId) maxId = sid;
                   const tool = raw.tool === 'highlighter' ? 'highlighter' : 'pen';
+                  const stype = raw.shapeType || 'free';
                   list.push({
                     id: sid,
                     tool,
                     color: typeof raw.color === 'string' ? raw.color : (tool === 'highlighter' ? '#fde047' : '#111827'),
                     width: Number.isFinite(Number(raw.width)) && Number(raw.width) > 0 ? Number(raw.width) : (tool === 'highlighter' ? 10 : 2),
                     opacity: Number.isFinite(Number(raw.opacity)) ? Number(raw.opacity) : (tool === 'highlighter' ? 0.34 : 1.0),
-                    shapeType: raw.shapeType || 'free',
-                    lineJoin: raw.lineJoin || (raw.shapeType === 'rect' ? 'miter' : 'round'),
-                    closed: Boolean(raw.closed || raw.shapeType === 'rect' || raw.shapeType === 'ellipse'),
+                    shapeType: stype,
+                    lineJoin: raw.lineJoin || ((stype === 'rect' || stype === 'triangle') ? 'miter' : 'round'),
+                    closed: Boolean(raw.closed || stype === 'rect' || stype === 'ellipse' || stype === 'triangle'),
                     points: pts
                   });
                   restoredCount++;
@@ -1279,6 +1389,52 @@
                 if (list.length > 0) this.strokesByPage.set(pgNum, list);
               }
               this.nextStrokeId = maxId + 1;
+
+              // textHighlights の互換復元（オブジェクト形式 / 配列形式の両対応）
+              const rawTh = stateJson && stateJson.textHighlights;
+              let maxHlId = 0;
+              const usedHlIds = new Set();
+              const addRestoredHl = (pgNum, item) => {
+                if (!Number.isInteger(pgNum) || pgNum < 1 || !item || !Array.isArray(item.rects)) return;
+                const rects = [];
+                for (const r of item.rects) {
+                  if (!r) continue;
+                  const rx = Number(r.x), ry = Number(r.y);
+                  const rw = Number(r.w !== undefined ? r.w : r.width);
+                  const rh = Number(r.h !== undefined ? r.h : r.height);
+                  if (Number.isFinite(rx) && Number.isFinite(ry) && Number.isFinite(rw) && Number.isFinite(rh) && rw > 0.5 && rh > 0.5) {
+                    rects.push({ x: rx, y: ry, w: rw, h: rh });
+                  }
+                }
+                if (rects.length === 0) return;
+                let hid = (Number.isInteger(item.id) && item.id > 0 && !usedHlIds.has(item.id)) ? item.id : (++maxHlId);
+                while (usedHlIds.has(hid)) hid = ++maxHlId;
+                usedHlIds.add(hid);
+                if (hid > maxHlId) maxHlId = hid;
+                const list = this.textHighlightsByPage.get(pgNum) || [];
+                list.push({
+                  id: hid,
+                  color: typeof item.color === 'string' ? item.color : '#fde047',
+                  opacity: Number.isFinite(Number(item.opacity)) ? Number(item.opacity) : 0.34,
+                  text: typeof item.text === 'string' ? item.text : '',
+                  comment: typeof item.comment === 'string' ? item.comment : '',
+                  rects
+                });
+                this.textHighlightsByPage.set(pgNum, list);
+              };
+              if (Array.isArray(rawTh)) {
+                for (const item of rawTh) {
+                  const pgNum = parseInt(item && (item.pageNum !== undefined ? item.pageNum : item.page), 10);
+                  addRestoredHl(pgNum, item);
+                }
+              } else if (rawTh && typeof rawTh === 'object') {
+                for (const [pgKey, arr] of Object.entries(rawTh)) {
+                  const pgNum = parseInt(pgKey, 10);
+                  if (!Array.isArray(arr)) continue;
+                  for (const item of arr) addRestoredHl(pgNum, item);
+                }
+              }
+              this.nextHighlightId = maxHlId + 1;
             } else {
               console.warn('[InkEngine] 編集用状態JSONは検出されましたが、下地原本PDFが復元できませんでした。');
               this.onRestoreWarning('過去の書き込みを編集可能状態で復元できませんでした（原本PDFが見つかりません）。');
@@ -1330,7 +1486,7 @@
         await this.renderAllPages();
       } else {
         const pv = await this._createAndRenderPageView(this.pageCount, this._renderToken);
-        this.pageViews.set(this.pageCount, pv);
+        if (pv) this.pageViews.set(this.pageCount, pv);
         // すべてのページ番号バッジを更新
         for (const v of this.pageViews.values()) {
           if (v.badge) v.badge.textContent = `${v.pageNum} / ${this.pageCount}`;
@@ -1348,18 +1504,24 @@
     }
 
     updateCursors() {
-      const cursor = (this.readOnly || this.tool === 'pan') ? 'grab' : (this.tool === 'eraser' ? 'none' : 'crosshair');
+      const isText = !this.readOnly && this.tool === 'text';
+      const isInteractiveInk = !this.readOnly && this.tool !== 'pan' && this.tool !== 'text';
+      const cursor = isText ? 'text' : (this.readOnly || this.tool === 'pan' ? 'grab' : (this.tool === 'eraser' ? 'none' : 'crosshair'));
       for (const pv of this.pageViews.values()) {
         if (pv.liveSvg) {
           pv.liveSvg.style.cursor = cursor;
           pv.liveSvg.style.touchAction = 'pan-x pan-y';
-          pv.liveSvg.style.pointerEvents = (this.readOnly || this.tool === 'pan') ? 'none' : 'auto';
+          pv.liveSvg.style.pointerEvents = isInteractiveInk ? 'auto' : 'none';
+        }
+        if (pv.textLayer) {
+          pv.textLayer.style.pointerEvents = isText ? 'auto' : 'none';
         }
       }
     }
 
     async _createAndRenderPageView(pageNum, token) {
       const page = await this.pdfDoc.getPage(pageNum);
+      if (token !== this._renderToken) return null;
       const baseVp = page.getViewport({ scale: 1.0 });
       const vp = page.getViewport({ scale: this.scale });
 
@@ -1381,8 +1543,10 @@
         height: vp.height.toFixed(2),
         'shape-rendering': 'geometricPrecision'
       });
+      const textHlLayer = createSvgEl('g', { class: 'svg-text-hl-layer' });
       const hlLayer = createSvgEl('g', { class: 'svg-hl-layer' });
       const penLayer = createSvgEl('g', { class: 'svg-pen-layer' });
+      inkSvg.appendChild(textHlLayer);
       inkSvg.appendChild(hlLayer);
       inkSvg.appendChild(penLayer);
 
@@ -1406,6 +1570,25 @@
         height: vp.height.toFixed(2)
       });
 
+      // SVG 投げ縄レイヤー（マーチングアンツ・4隅ハンドル）
+      const lassoSvg = createSvgEl('svg', {
+        class: 'lasso-svg',
+        viewBox: `0 0 ${baseVp.width} ${baseVp.height}`,
+        width: vp.width.toFixed(2),
+        height: vp.height.toFixed(2)
+      });
+
+      // PDF テキスト選択レイヤー（baseスケールで構築し CSS scale で追従）
+      const textLayer = document.createElement('div');
+      textLayer.className = 'text-layer';
+      textLayer.style.width = baseVp.width.toFixed(2) + 'px';
+      textLayer.style.height = baseVp.height.toFixed(2) + 'px';
+      textLayer.style.setProperty('--scale-factor', '1');
+      textLayer.style.transform = `scale(${this.scale})`;
+
+      const commentLayer = document.createElement('div');
+      commentLayer.className = 'text-comment-layer';
+
       const snapBadge = document.createElement('div');
       snapBadge.className = 'shape-snap-badge';
 
@@ -1420,14 +1603,18 @@
       wrapper.appendChild(inkSvg);
       wrapper.appendChild(liveSvg);
       wrapper.appendChild(guideSvg);
+      wrapper.appendChild(lassoSvg);
+      wrapper.appendChild(textLayer);
+      wrapper.appendChild(commentLayer);
       wrapper.appendChild(snapBadge);
       wrapper.appendChild(eraserRing);
       wrapper.appendChild(badge);
       this.stage.appendChild(wrapper);
 
       const pv = {
-        wrapper, pdfCanvas, inkSvg, hlLayer, penLayer,
-        liveSvg, liveHlLayer, livePenLayer, guideSvg, snapBadge,
+        wrapper, pdfCanvas, inkSvg, textHlLayer, hlLayer, penLayer,
+        liveSvg, liveHlLayer, livePenLayer, guideSvg, lassoSvg,
+        textLayer, commentLayer, snapBadge,
         eraserRing, badge,
         baseW: baseVp.width, baseH: baseVp.height,
         width: vp.width, height: vp.height, pageNum,
@@ -1435,7 +1622,29 @@
       };
 
       await this._renderSinglePdfCanvas(pv, this.scale, token);
+      if (token !== this._renderToken) return null;
+
+      // PDF テキストレイヤー構築（失敗しても描画は継続）
+      if (!this.readOnly && global.pdfjsLib && typeof global.pdfjsLib.renderTextLayer === 'function') {
+        try {
+          const textContent = await page.getTextContent();
+          if (token !== this._renderToken) return null;
+          textLayer.innerHTML = '';
+          const task = global.pdfjsLib.renderTextLayer({
+            textContentSource: textContent,
+            container: textLayer,
+            viewport: baseVp,
+            textDivs: []
+          });
+          if (task && task.promise) await task.promise;
+          if (token !== this._renderToken) return null;
+        } catch (tlErr) {
+          console.warn('[InkEngine] textLayer 描画スキップ:', tlErr);
+        }
+      }
+
       if (!this.readOnly) this._bindPointerEvents(pv);
+      this.pageViews.set(pageNum, pv);
       this.redrawInkPage(pageNum);
       return pv;
     }
@@ -1453,6 +1662,7 @@
       for (let pageNum = 1; pageNum <= this.pageCount; pageNum++) {
         if (token !== this._renderToken) return;
         const pv = await this._createAndRenderPageView(pageNum, token);
+        if (!pv || token !== this._renderToken) return;
         this.pageViews.set(pageNum, pv);
       }
       this.updateCursors();
@@ -1460,7 +1670,7 @@
 
     _makeStrokePathEl(s) {
       const d = buildStrokeSvgPathD(s);
-      const join = s.lineJoin || (s.shapeType === 'rect' ? 'miter' : 'round');
+      const join = s.lineJoin || ((s.shapeType === 'rect' || s.shapeType === 'triangle') ? 'miter' : 'round');
       return createSvgEl('path', {
         d,
         fill: 'none',
@@ -1481,7 +1691,7 @@
         if (!s.points || s.points.length < 2) continue;
         if (s.shapeType === 'line') {
           segs.push({ a: s.points[0], b: s.points[s.points.length - 1] });
-        } else if (s.shapeType === 'rect') {
+        } else if (s.shapeType === 'rect' || s.shapeType === 'triangle') {
           for (let i = 1; i < s.points.length; i++) {
             segs.push({ a: s.points[i - 1], b: s.points[i] });
           }
@@ -1535,7 +1745,7 @@
 
       // Apple Pencil接触時のみスクロール抑止、指1本は常にネイティブスクロールへ透過
       const handleStylusTouch = (e) => {
-        if (this.readOnly || this.tool === 'pan') return;
+        if (this.readOnly || this.tool === 'pan' || this.tool === 'text') return;
         if (hasStylusTouch(e.touches) || hasStylusTouch(e.changedTouches) || this.activeDraw) {
           e.preventDefault();
         }
@@ -1589,7 +1799,7 @@
 
       target.addEventListener('pointerdown', (e) => {
         // 指（touch）での描画を完全ブロック：Apple Pencil（pen）およびデスクトップ確認用マウスのみ許可
-        if (this.readOnly || this.tool === 'pan') return;
+        if (this.readOnly || this.tool === 'pan' || this.tool === 'text') return;
         if (e.pointerType === 'touch') return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
@@ -1598,6 +1808,67 @@
 
         const c = getCoords(e);
         this.onPageChange(pv.pageNum, this.pageCount);
+
+        // 投げ縄ツール処理（4隅リサイズ / 選択内移動 / 新規ループ描画）
+        if (this.tool === 'lasso') {
+          const hit = this._hitTestLasso(pv.pageNum, c.x, c.y);
+          if (hit && hit.kind === 'handle') {
+            const before = cloneStrokeList(this.strokesByPage.get(pv.pageNum) || []);
+            const transformGroup = this._beginLassoTransformGroup(pv);
+            this.activeDraw = {
+              mode: 'lasso-resize',
+              pointerId: e.pointerId,
+              pageNum: pv.pageNum,
+              handle: hit.handle,
+              anchor: hit.anchor,
+              initBBox: { ...this.lassoState.bbox },
+              startX: c.x,
+              startY: c.y,
+              sx: 1,
+              sy: 1,
+              before,
+              transformGroup
+            };
+            return;
+          }
+          if (hit && hit.kind === 'inside') {
+            const before = cloneStrokeList(this.strokesByPage.get(pv.pageNum) || []);
+            const transformGroup = this._beginLassoTransformGroup(pv);
+            this.activeDraw = {
+              mode: 'lasso-move',
+              pointerId: e.pointerId,
+              pageNum: pv.pageNum,
+              initBBox: { ...this.lassoState.bbox },
+              startX: c.x,
+              startY: c.y,
+              dx: 0,
+              dy: 0,
+              before,
+              transformGroup
+            };
+            return;
+          }
+          this.clearLasso();
+          const loopPts = [{ x: c.x, y: c.y }];
+          const loopEl = createSvgEl('path', {
+            class: 'lasso-marching-path',
+            d: buildPolylineSvgPathD(loopPts, false),
+            fill: 'rgba(37, 99, 235, 0.08)',
+            stroke: '#2563eb',
+            'stroke-width': (1.6 / Math.max(0.5, this.scale)).toFixed(2),
+            'stroke-dasharray': `${(6 / Math.max(0.5, this.scale)).toFixed(2)} ${(4 / Math.max(0.5, this.scale)).toFixed(2)}`
+          });
+          pv.lassoSvg.innerHTML = '';
+          pv.lassoSvg.appendChild(loopEl);
+          this.activeDraw = {
+            mode: 'lasso-draw',
+            pointerId: e.pointerId,
+            pageNum: pv.pageNum,
+            points: loopPts,
+            loopEl
+          };
+          return;
+        }
 
         if (this.tool === 'eraser') {
           this._showEraserRing(pv, c.lx, c.ly);
@@ -1608,7 +1879,7 @@
             pageNum: pv.pageNum,
             prevX: c.x,
             prevY: c.y,
-            before: curList.slice(),
+            before: cloneStrokeList(curList),
             changed: false
           };
           this._eraseSweep(pv.pageNum, c.x, c.y, c.x, c.y);
@@ -1668,6 +1939,68 @@
         const rawEvents = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : [];
         const events = rawEvents && rawEvents.length ? rawEvents : [e];
 
+        if (ad.mode === 'lasso-draw') {
+          for (const ev of events) {
+            const p = getCoords(ev);
+            const prev = ad.points[ad.points.length - 1];
+            if (!prev || distSq(prev.x, prev.y, p.x, p.y) >= 2.25) {
+              ad.points.push({ x: p.x, y: p.y });
+            }
+          }
+          if (ad.loopEl) ad.loopEl.setAttribute('d', buildPolylineSvgPathD(ad.points, false));
+          return;
+        }
+
+        if (ad.mode === 'lasso-move') {
+          const dx = c.x - ad.startX;
+          const dy = c.y - ad.startY;
+          ad.dx = dx;
+          ad.dy = dy;
+          if (ad.transformGroup) {
+            ad.transformGroup.setAttribute('transform', `translate(${dx.toFixed(2)} ${dy.toFixed(2)})`);
+          }
+          if (this.lassoState) {
+            const ib = ad.initBBox;
+            this.lassoState.bbox = {
+              minX: ib.minX + dx, minY: ib.minY + dy,
+              maxX: ib.maxX + dx, maxY: ib.maxY + dy
+            };
+            this._renderLassoOverlay();
+          }
+          return;
+        }
+
+        if (ad.mode === 'lasso-resize') {
+          const ib = ad.initBBox;
+          const ax = ad.anchor.x, ay = ad.anchor.y;
+          const origW = Math.max(8, ib.maxX - ib.minX);
+          const origH = Math.max(8, ib.maxY - ib.minY);
+          const curW = (ad.handle === 'nw' || ad.handle === 'sw') ? (ax - c.x) : (c.x - ax);
+          const curH = (ad.handle === 'nw' || ad.handle === 'ne') ? (ay - c.y) : (c.y - ay);
+          const sx = clamp(curW / origW, 0.15, 6.0);
+          const sy = clamp(curH / origH, 0.15, 6.0);
+          ad.sx = sx;
+          ad.sy = sy;
+          if (ad.transformGroup) {
+            ad.transformGroup.setAttribute(
+              'transform',
+              `translate(${ax.toFixed(2)} ${ay.toFixed(2)}) scale(${sx.toFixed(4)} ${sy.toFixed(4)}) translate(${(-ax).toFixed(2)} ${(-ay).toFixed(2)})`
+            );
+          }
+          if (this.lassoState) {
+            const x1 = ax + (ib.minX - ax) * sx;
+            const x2 = ax + (ib.maxX - ax) * sx;
+            const y1 = ay + (ib.minY - ay) * sy;
+            const y2 = ay + (ib.maxY - ay) * sy;
+            this.lassoState.bbox = {
+              minX: Math.min(x1, x2), maxX: Math.max(x1, x2),
+              minY: Math.min(y1, y2), maxY: Math.max(y1, y2)
+            };
+            this._renderLassoOverlay();
+          }
+          return;
+        }
+
         if (ad.mode === 'eraser') {
           for (const ev of events) {
             const p = getCoords(ev);
@@ -1699,6 +2032,20 @@
             }
             st.points = buildRectPoints(a.x, a.y, ex, ey);
             this._showSnapVisual(pv, isSq ? '□ 正方形' : '▭ 四角形', c.lx, c.ly, null);
+          } else if (st.shapeType === 'triangle') {
+            const ctr = ad.snapMeta.center;
+            const curD = Math.max(6, Math.hypot(c.x - ctr.x, c.y - ctr.y));
+            const curAng = Math.atan2(c.y - ctr.y, c.x - ctr.x);
+            const ratio = clamp(curD / Math.max(8, ad.snapMeta.initDist), 0.2, 6.0);
+            const dAng = curAng - ad.snapMeta.initAngle;
+            const cosA = Math.cos(dAng);
+            const sinA = Math.sin(dAng);
+            const verts = ad.snapMeta.relVerts.map(rv => ({
+              x: ctr.x + (rv.x * cosA - rv.y * sinA) * ratio,
+              y: ctr.y + (rv.x * sinA + rv.y * cosA) * ratio
+            }));
+            st.points = buildTrianglePoints(verts[0], verts[1], verts[2]);
+            this._showSnapVisual(pv, '△ 三角形', c.lx, c.ly, null);
           } else if (st.shapeType === 'ellipse') {
             const ctr = ad.snapMeta.center;
             const curD = Math.max(6, Math.hypot(c.x - ctr.x, c.y - ctr.y));
@@ -1745,21 +2092,73 @@
       });
 
       const finish = (e) => {
-        if (e.pointerType === 'touch') return;
+        if (e && e.pointerType === 'touch') return;
         if (pv.eraserRing) pv.eraserRing.style.display = 'none';
         target.style.touchAction = 'pan-x pan-y';
         this._clearSnapVisual(pv);
 
         const ad = this.activeDraw;
-        if (!ad || ad.pointerId !== e.pointerId) return;
+        if (!ad) return;
+        if (e && typeof e.pointerId === 'number' && ad.pointerId !== e.pointerId) return;
         clearHoldTimer(ad);
 
         if (this._rafId) {
           global.cancelAnimationFrame(this._rafId);
           this._rafId = 0;
         }
+        if (e && typeof e.pointerId === 'number') {
+          try {
+            if (target.hasPointerCapture && target.hasPointerCapture(e.pointerId)) {
+              target.releasePointerCapture(e.pointerId);
+            }
+          } catch (_) {}
+        }
 
-        if (ad.mode === 'draw') {
+        if (ad.mode === 'lasso-draw') {
+          this._finishLassoLoop(pv, ad.points);
+        } else if (ad.mode === 'lasso-move') {
+          if (ad.transformGroup && ad.transformGroup.parentNode) ad.transformGroup.parentNode.removeChild(ad.transformGroup);
+          const moved = Math.hypot(ad.dx || 0, ad.dy || 0) >= 0.5;
+          if (moved && this.lassoState) {
+            const list = this.strokesByPage.get(pv.pageNum) || [];
+            for (const s of list) {
+              if (!this.lassoState.selectedIds.has(s.id)) continue;
+              for (const p of s.points) { p.x += ad.dx; p.y += ad.dy; }
+              s._dense = null; s._bbox = null;
+            }
+            this.lassoState.bbox = this._computeSelectedBBox(pv.pageNum, this.lassoState.selectedIds);
+            const after = cloneStrokeList(list);
+            this._pushUndo({ type: 'replacePage', pageNum: pv.pageNum, before: ad.before, after });
+            this.markDirty(true);
+            this._notifyHistory();
+          }
+          this.redrawInkPage(pv.pageNum);
+          this._renderLassoOverlay();
+        } else if (ad.mode === 'lasso-resize') {
+          if (ad.transformGroup && ad.transformGroup.parentNode) ad.transformGroup.parentNode.removeChild(ad.transformGroup);
+          const resized = Math.abs((ad.sx || 1) - 1) >= 0.005 || Math.abs((ad.sy || 1) - 1) >= 0.005;
+          if (resized && this.lassoState) {
+            const ax = ad.anchor.x, ay = ad.anchor.y;
+            const avgScale = (Math.abs(ad.sx) + Math.abs(ad.sy)) * 0.5;
+            const list = this.strokesByPage.get(pv.pageNum) || [];
+            for (const s of list) {
+              if (!this.lassoState.selectedIds.has(s.id)) continue;
+              for (const p of s.points) {
+                p.x = ax + (p.x - ax) * ad.sx;
+                p.y = ay + (p.y - ay) * ad.sy;
+              }
+              s.width = clamp(s.width * avgScale, 0.4, 60);
+              s._dense = null; s._bbox = null;
+            }
+            this.lassoState.bbox = this._computeSelectedBBox(pv.pageNum, this.lassoState.selectedIds);
+            const after = cloneStrokeList(list);
+            this._pushUndo({ type: 'replacePage', pageNum: pv.pageNum, before: ad.before, after });
+            this.markDirty(true);
+            this._notifyHistory();
+          }
+          this.redrawInkPage(pv.pageNum);
+          this._renderLassoOverlay();
+        } else if (ad.mode === 'draw') {
           if (!ad.snapped) {
             const arr = ad.stroke.points;
             if (ad.lastRaw && arr.length >= 1) {
@@ -1775,30 +2174,39 @@
           list.push(ad.stroke);
           this.strokesByPage.set(pv.pageNum, list);
 
-          const committedEl = this._makeStrokePathEl(ad.stroke);
-          (ad.stroke.tool === 'highlighter' ? pv.hlLayer : pv.penLayer).appendChild(committedEl);
+          // WebKit SVG 合成抜け防止のためページ単位で確実に再描画整合
+          this.redrawInkPage(pv.pageNum);
 
-          this.undoStack.push({ type: 'add', pageNum: pv.pageNum, stroke: ad.stroke });
-          this.redoStack = [];
+          this._pushUndo({ type: 'add', pageNum: pv.pageNum, stroke: cloneStroke(ad.stroke) });
           this.markDirty(true);
           this._notifyHistory();
         } else if (ad.mode === 'eraser' && ad.changed) {
-          const after = (this.strokesByPage.get(pv.pageNum) || []).slice();
-          this.undoStack.push({ type: 'replacePage', pageNum: pv.pageNum, before: ad.before, after });
-          this.redoStack = [];
+          const after = cloneStrokeList(this.strokesByPage.get(pv.pageNum) || []);
+          this._pushUndo({ type: 'replacePage', pageNum: pv.pageNum, before: ad.before, after });
           this.markDirty(true);
           this._notifyHistory();
         }
         this.activeDraw = null;
       };
 
+      const handleTouchRelease = (e) => {
+        if (pv.eraserRing) pv.eraserRing.style.display = 'none';
+        target.style.touchAction = 'pan-x pan-y';
+        if (this.activeDraw && this.activeDraw.pageNum === pv.pageNum && (!e.touches || e.touches.length === 0)) {
+          finish(null);
+        }
+      };
+
       target.addEventListener('pointerup', finish);
       target.addEventListener('pointercancel', finish);
+      target.addEventListener('lostpointercapture', finish);
+      target.addEventListener('touchend', handleTouchRelease, { passive: true });
+      target.addEventListener('touchcancel', handleTouchRelease, { passive: true });
     }
 
     _getDensePointsForEraser(s) {
       if (s._dense) return s._dense;
-      if (s.shapeType === 'line' || s.shapeType === 'rect') {
+      if (s.shapeType === 'line' || s.shapeType === 'rect' || s.shapeType === 'triangle') {
         s._dense = subdividePolyline(s.points, 2.5);
       } else if (s.shapeType === 'ellipse') {
         s._dense = s.points.slice();
@@ -1831,43 +2239,7 @@
       if (!list || list.length === 0) return false;
       let changed = false;
 
-      if (this.eraserMode === 'partial') {
-        const nextList = [];
-        for (let i = 0; i < list.length; i++) {
-          const s = list[i];
-          const dense = this._getDensePointsForEraser(s);
-          const bb = s._bbox || computeBBox(dense);
-          s._bbox = bb;
-          if (x + r < bb.minX - s.width * 0.5 || x - r > bb.maxX + s.width * 0.5 ||
-              y + r < bb.minY - s.width * 0.5 || y - r > bb.maxY + s.width * 0.5) {
-            nextList.push(s);
-            continue;
-          }
-          const res = splitPolylineByCircle(dense, x, y, r);
-          if (!res.changed) {
-            nextList.push(s);
-            continue;
-          }
-          changed = true;
-          for (const frag of res.fragments) {
-            nextList.push({
-              id: this.nextStrokeId++,
-              tool: s.tool,
-              color: s.color,
-              width: s.width,
-              opacity: s.opacity,
-              shapeType: 'free',
-              lineJoin: 'round',
-              closed: false,
-              points: frag
-            });
-          }
-        }
-        if (changed) this.strokesByPage.set(pageNum, nextList);
-        return changed;
-      }
-
-      // ストローク消去（線分ベース判定：図形スナップ後の長い辺でも確実に反応）
+      // ストローク消去専用（線分ベース判定：見た目半径 eraserWidth/2 + 線幅/2）
       for (let i = list.length - 1; i >= 0; i--) {
         const s = list[i];
         const pts = this._getDensePointsForEraser(s);
@@ -1897,16 +2269,361 @@
       return changed;
     }
 
+    // ===== SVG <g> transform 投げ縄 =====
+    _computeSelectedBBox(pageNum, idSet) {
+      const list = this.strokesByPage.get(pageNum) || [];
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      let found = false;
+      for (const s of list) {
+        if (!idSet.has(s.id) || !s.points || s.points.length === 0) continue;
+        const pad = Math.max(2, s.width * 0.5);
+        for (const p of s.points) {
+          if (p.x - pad < minX) minX = p.x - pad;
+          if (p.y - pad < minY) minY = p.y - pad;
+          if (p.x + pad > maxX) maxX = p.x + pad;
+          if (p.y + pad > maxY) maxY = p.y + pad;
+          found = true;
+        }
+      }
+      if (!found) return null;
+      return { minX: minX - 4, minY: minY - 4, maxX: maxX + 4, maxY: maxY + 4 };
+    }
+
+    _finishLassoLoop(pv, loopPts) {
+      pv.lassoSvg.innerHTML = '';
+      if (!loopPts || loopPts.length < 3) {
+        this.clearLasso();
+        return;
+      }
+      const lbb = computeBBox(loopPts);
+      if (Math.max(lbb.maxX - lbb.minX, lbb.maxY - lbb.minY) < 8) {
+        this.clearLasso();
+        return;
+      }
+      const list = this.strokesByPage.get(pv.pageNum) || [];
+      const selectedIds = new Set();
+      for (const s of list) {
+        const pts = this._getDensePointsForEraser(s);
+        if (pts.length === 0) continue;
+        const sbb = s._bbox || computeBBox(pts);
+        s._bbox = sbb;
+        if (sbb.maxX < lbb.minX || sbb.minX > lbb.maxX || sbb.maxY < lbb.minY || sbb.minY > lbb.maxY) continue;
+        let insideCnt = 0;
+        for (let i = 0; i < pts.length; i++) {
+          if (pointInPolygon(pts[i].x, pts[i].y, loopPts)) insideCnt++;
+        }
+        if (insideCnt >= Math.max(1, Math.ceil(pts.length * 0.3))) {
+          selectedIds.add(s.id);
+        }
+      }
+      if (selectedIds.size === 0) {
+        this.clearLasso();
+        return;
+      }
+      const bbox = this._computeSelectedBBox(pv.pageNum, selectedIds);
+      this.lassoState = { pageNum: pv.pageNum, selectedIds, bbox };
+      this._renderLassoOverlay();
+      this.onLassoChange({ pageNum: pv.pageNum, count: selectedIds.size });
+    }
+
+    _hitTestLasso(pageNum, x, y) {
+      if (!this.lassoState || this.lassoState.pageNum !== pageNum || !this.lassoState.bbox) return null;
+      const b = this.lassoState.bbox;
+      const hitR = 16 / Math.max(0.5, this.scale);
+      const hitRSq = hitR * hitR;
+      const handles = [
+        { handle: 'nw', x: b.minX, y: b.minY, anchor: { x: b.maxX, y: b.maxY } },
+        { handle: 'ne', x: b.maxX, y: b.minY, anchor: { x: b.minX, y: b.maxY } },
+        { handle: 'se', x: b.maxX, y: b.maxY, anchor: { x: b.minX, y: b.minY } },
+        { handle: 'sw', x: b.minX, y: b.maxY, anchor: { x: b.maxX, y: b.minY } }
+      ];
+      for (const h of handles) {
+        if (distSq(x, y, h.x, h.y) <= hitRSq) {
+          return { kind: 'handle', handle: h.handle, anchor: h.anchor };
+        }
+      }
+      const pad = 6 / Math.max(0.5, this.scale);
+      if (x >= b.minX - pad && x <= b.maxX + pad && y >= b.minY - pad && y <= b.maxY + pad) {
+        return { kind: 'inside' };
+      }
+      return null;
+    }
+
+    _beginLassoTransformGroup(pv) {
+      if (!this.lassoState) return null;
+      const ids = this.lassoState.selectedIds;
+      const gWrap = createSvgEl('g', { class: 'lasso-transform-group' });
+      const gHl = createSvgEl('g', { class: 'svg-hl-layer' });
+      const gPen = createSvgEl('g', { class: 'svg-pen-layer' });
+      gWrap.appendChild(gHl);
+      gWrap.appendChild(gPen);
+
+      // 選択中の既存 SVG 要素を <g> 内へ移動（一時 Canvas 不使用）
+      for (const layerPair of [[pv.hlLayer, gHl], [pv.penLayer, gPen]]) {
+        const src = layerPair[0], dst = layerPair[1];
+        const children = Array.from(src.children);
+        for (const el of children) {
+          const sid = Number(el.getAttribute('data-sid'));
+          if (ids.has(sid)) dst.appendChild(el);
+        }
+      }
+      pv.inkSvg.appendChild(gWrap);
+      return gWrap;
+    }
+
+    _renderLassoOverlay() {
+      for (const pv of this.pageViews.values()) {
+        if (pv.lassoSvg) pv.lassoSvg.innerHTML = '';
+      }
+      if (!this.lassoState || !this.lassoState.bbox) return;
+      const pv = this.pageViews.get(this.lassoState.pageNum);
+      if (!pv || !pv.lassoSvg) return;
+      const b = this.lassoState.bbox;
+      const invS = 1 / Math.max(0.5, this.scale);
+      const sw = (1.6 * invS).toFixed(2);
+      const dash = `${(6 * invS).toFixed(2)} ${(4 * invS).toFixed(2)}`;
+      const hr = (6.5 * invS).toFixed(2);
+
+      pv.lassoSvg.appendChild(createSvgEl('rect', {
+        class: 'lasso-marching-path',
+        x: b.minX.toFixed(2),
+        y: b.minY.toFixed(2),
+        width: Math.max(1, b.maxX - b.minX).toFixed(2),
+        height: Math.max(1, b.maxY - b.minY).toFixed(2),
+        rx: (3 * invS).toFixed(2),
+        fill: 'rgba(37, 99, 235, 0.06)',
+        stroke: '#2563eb',
+        'stroke-width': sw,
+        'stroke-dasharray': dash
+      }));
+
+      const corners = [
+        [b.minX, b.minY], [b.maxX, b.minY],
+        [b.maxX, b.maxY], [b.minX, b.maxY]
+      ];
+      for (const [cx, cy] of corners) {
+        pv.lassoSvg.appendChild(createSvgEl('circle', {
+          cx: cx.toFixed(2),
+          cy: cy.toFixed(2),
+          r: hr,
+          fill: '#ffffff',
+          stroke: '#2563eb',
+          'stroke-width': (2 * invS).toFixed(2)
+        }));
+      }
+    }
+
+    clearLasso() {
+      const had = Boolean(this.lassoState);
+      this.lassoState = null;
+      for (const pv of this.pageViews.values()) {
+        if (pv.lassoSvg) pv.lassoSvg.innerHTML = '';
+      }
+      if (had) this.onLassoChange(null);
+    }
+
+    duplicateLassoSelection() {
+      if (!this.lassoState) return false;
+      const pageNum = this.lassoState.pageNum;
+      const list = this.strokesByPage.get(pageNum) || [];
+      const before = cloneStrokeList(list);
+      const pv = this.pageViews.get(pageNum);
+      const maxW = pv ? pv.baseW : A4_W;
+      const maxH = pv ? pv.baseH : A4_H;
+      const offset = 16;
+      const newIds = new Set();
+      const added = [];
+      for (const s of list) {
+        if (!this.lassoState.selectedIds.has(s.id)) continue;
+        const copy = cloneStroke(s);
+        copy.id = this.nextStrokeId++;
+        copy.points = copy.points.map(p => ({
+          x: clamp(p.x + offset, 2, maxW - 2),
+          y: clamp(p.y + offset, 2, maxH - 2)
+        }));
+        added.push(copy);
+        newIds.add(copy.id);
+      }
+      if (added.length === 0) return false;
+      for (const c of added) list.push(c);
+      this.strokesByPage.set(pageNum, list);
+      const after = cloneStrokeList(list);
+      this._pushUndo({ type: 'replacePage', pageNum, before, after });
+      this.lassoState = {
+        pageNum,
+        selectedIds: newIds,
+        bbox: this._computeSelectedBBox(pageNum, newIds)
+      };
+      this.redrawInkPage(pageNum);
+      this._renderLassoOverlay();
+      this.markDirty(true);
+      this._notifyHistory();
+      this.onLassoChange({ pageNum, count: newIds.size });
+      return true;
+    }
+
+    deleteLassoSelection() {
+      if (!this.lassoState) return false;
+      const pageNum = this.lassoState.pageNum;
+      const list = this.strokesByPage.get(pageNum) || [];
+      const before = cloneStrokeList(list);
+      const ids = this.lassoState.selectedIds;
+      const nextList = list.filter(s => !ids.has(s.id));
+      if (nextList.length === list.length) {
+        this.clearLasso();
+        return false;
+      }
+      this.strokesByPage.set(pageNum, nextList);
+      const after = cloneStrokeList(nextList);
+      this._pushUndo({ type: 'replacePage', pageNum, before, after });
+      this.clearLasso();
+      this.redrawInkPage(pageNum);
+      this.markDirty(true);
+      this._notifyHistory();
+      return true;
+    }
+
+    // ===== PDF テキスト選択ハイライト & コメント =====
+    addTextHighlightFromSelection(color = '#fde047', comment = '') {
+      const sel = global.getSelection ? global.getSelection() : null;
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+      const selectedText = sel.toString().trim();
+      if (!selectedText) return null;
+
+      const range = sel.getRangeAt(0);
+      const clientRects = Array.from(range.getClientRects());
+      if (clientRects.length === 0) return null;
+
+      const byPage = new Map();
+      for (const pv of this.pageViews.values()) {
+        const wr = pv.wrapper.getBoundingClientRect();
+        if (wr.width < 1 || wr.height < 1) continue;
+        const sx = wr.width / pv.baseW;
+        const sy = wr.height / pv.baseH;
+        const pageRects = [];
+        for (const cr of clientRects) {
+          if (cr.width < 1 || cr.height < 1) continue;
+          const ix1 = Math.max(wr.left, cr.left);
+          const iy1 = Math.max(wr.top, cr.top);
+          const ix2 = Math.min(wr.right, cr.right);
+          const iy2 = Math.min(wr.bottom, cr.bottom);
+          if (ix2 - ix1 < 1 || iy2 - iy1 < 1) continue;
+          pageRects.push({
+            x: round2((ix1 - wr.left) / sx),
+            y: round2((iy1 - wr.top) / sy),
+            w: round2((ix2 - ix1) / sx),
+            h: round2((iy2 - iy1) / sy)
+          });
+        }
+        if (pageRects.length > 0) byPage.set(pv.pageNum, pageRects);
+      }
+
+      if (byPage.size === 0) return null;
+
+      let firstCreated = null;
+      for (const [pageNum, rects] of byPage.entries()) {
+        const hl = {
+          id: this.nextHighlightId++,
+          color: color || '#fde047',
+          opacity: 0.34,
+          text: selectedText.slice(0, 400),
+          comment: String(comment || '').trim(),
+          rects
+        };
+        const list = this.textHighlightsByPage.get(pageNum) || [];
+        list.push(hl);
+        this.textHighlightsByPage.set(pageNum, list);
+        this._pushUndo({ type: 'addTextHighlight', pageNum, highlight: JSON.parse(JSON.stringify(hl)) });
+        this.redrawInkPage(pageNum);
+        if (!firstCreated) firstCreated = hl;
+      }
+
+      try { sel.removeAllRanges(); } catch (_) {}
+      this.markDirty(true);
+      this._notifyHistory();
+      return firstCreated;
+    }
+
+    updateTextHighlightComment(pageNum, highlightId, newComment) {
+      const list = this.textHighlightsByPage.get(pageNum);
+      if (!list) return false;
+      const item = list.find(h => h.id === highlightId);
+      if (!item) return false;
+      item.comment = String(newComment || '').trim();
+      this.redrawInkPage(pageNum);
+      this.markDirty(true);
+      return true;
+    }
+
+    deleteTextHighlight(pageNum, highlightId) {
+      const list = this.textHighlightsByPage.get(pageNum);
+      if (!list) return false;
+      const before = JSON.parse(JSON.stringify(list));
+      const next = list.filter(h => h.id !== highlightId);
+      if (next.length === list.length) return false;
+      this.textHighlightsByPage.set(pageNum, next);
+      this._pushUndo({ type: 'replaceTextHighlights', pageNum, before, after: JSON.parse(JSON.stringify(next)) });
+      this.redrawInkPage(pageNum);
+      this.markDirty(true);
+      this._notifyHistory();
+      return true;
+    }
+
+    _renderCommentPins(pageNum) {
+      const pv = this.pageViews.get(pageNum);
+      if (!pv || !pv.commentLayer) return;
+      pv.commentLayer.innerHTML = '';
+      const list = this.textHighlightsByPage.get(pageNum) || [];
+      for (const h of list) {
+        if (!h.comment || !h.rects || h.rects.length === 0) continue;
+        const r0 = h.rects[0];
+        const pin = document.createElement('button');
+        pin.type = 'button';
+        pin.className = 'text-comment-pin';
+        pin.title = h.comment;
+        pin.textContent = '💬';
+        const px = clamp((r0.x + r0.w) * this.scale - 6, 4, Math.max(4, pv.width - 26));
+        const py = clamp(r0.y * this.scale - 14, 4, Math.max(4, pv.height - 26));
+        pin.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+        pin.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (typeof this.onTextCommentClick === 'function') {
+            this.onTextCommentClick(pageNum, h);
+          } else {
+            const edited = global.prompt('コメントを編集（空にしてOKでハイライト削除可）:', h.comment);
+            if (edited === null) return;
+            if (edited.trim() === '') {
+              if (global.confirm('このコメント付きハイライトを削除しますか？')) {
+                this.deleteTextHighlight(pageNum, h.id);
+              }
+            } else {
+              this.updateTextHighlightComment(pageNum, h.id, edited);
+            }
+          }
+        });
+        pv.commentLayer.appendChild(pin);
+      }
+    }
+
     undo() {
+      this.clearLasso();
       const act = this.undoStack.pop();
       if (!act) return false;
       if (act.type === 'add') {
         const list = this.strokesByPage.get(act.pageNum) || [];
-        const idx = list.lastIndexOf(act.stroke);
+        let idx = list.findIndex(s => s.id === act.stroke.id);
+        if (idx === -1) idx = list.lastIndexOf(act.stroke);
         if (idx !== -1) list.splice(idx, 1);
         this.strokesByPage.set(act.pageNum, list);
       } else if (act.type === 'replacePage') {
-        this.strokesByPage.set(act.pageNum, act.before.slice());
+        this.strokesByPage.set(act.pageNum, cloneStrokeList(act.before));
+      } else if (act.type === 'addTextHighlight') {
+        const list = this.textHighlightsByPage.get(act.pageNum) || [];
+        const idx = list.findIndex(h => h.id === act.highlight.id);
+        if (idx !== -1) list.splice(idx, 1);
+        this.textHighlightsByPage.set(act.pageNum, list);
+      } else if (act.type === 'replaceTextHighlights') {
+        this.textHighlightsByPage.set(act.pageNum, JSON.parse(JSON.stringify(act.before)));
       }
       this.redoStack.push(act);
       this.redrawInkPage(act.pageNum);
@@ -1916,16 +2633,26 @@
     }
 
     redo() {
+      this.clearLasso();
       const act = this.redoStack.pop();
       if (!act) return false;
       if (act.type === 'add') {
         const list = this.strokesByPage.get(act.pageNum) || [];
-        list.push(act.stroke);
+        list.push(cloneStroke(act.stroke));
         this.strokesByPage.set(act.pageNum, list);
       } else if (act.type === 'replacePage') {
-        this.strokesByPage.set(act.pageNum, act.after.slice());
+        this.strokesByPage.set(act.pageNum, cloneStrokeList(act.after));
+      } else if (act.type === 'addTextHighlight') {
+        const list = this.textHighlightsByPage.get(act.pageNum) || [];
+        list.push(JSON.parse(JSON.stringify(act.highlight)));
+        this.textHighlightsByPage.set(act.pageNum, list);
+      } else if (act.type === 'replaceTextHighlights') {
+        this.textHighlightsByPage.set(act.pageNum, JSON.parse(JSON.stringify(act.after)));
       }
       this.undoStack.push(act);
+      if (this.undoStack.length > MAX_UNDO) {
+        this.undoStack.splice(0, this.undoStack.length - MAX_UNDO);
+      }
       this.redrawInkPage(act.pageNum);
       this.markDirty(true);
       this._notifyHistory();
@@ -1935,15 +2662,41 @@
     redrawInkPage(pageNum) {
       const pv = this.pageViews.get(pageNum);
       if (!pv) return;
+
+      if (pv.textHlLayer) {
+        pv.textHlLayer.innerHTML = '';
+        const thList = this.textHighlightsByPage.get(pageNum) || [];
+        const thFrag = document.createDocumentFragment();
+        for (const h of thList) {
+          for (const r of (h.rects || [])) {
+            thFrag.appendChild(createSvgEl('rect', {
+              x: r.x.toFixed(2),
+              y: r.y.toFixed(2),
+              width: r.w.toFixed(2),
+              height: r.h.toFixed(2),
+              fill: h.color || '#fde047',
+              'fill-opacity': String(h.opacity || 0.34),
+              rx: '1.5'
+            }));
+          }
+        }
+        pv.textHlLayer.appendChild(thFrag);
+      }
+      this._renderCommentPins(pageNum);
+
       pv.hlLayer.innerHTML = '';
       pv.penLayer.innerHTML = '';
+      const hlFrag = document.createDocumentFragment();
+      const penFrag = document.createDocumentFragment();
 
       const list = this.strokesByPage.get(pageNum) || [];
       for (const s of list) {
         if (!s.points || s.points.length === 0) continue;
         const pathEl = this._makeStrokePathEl(s);
-        (s.tool === 'highlighter' ? pv.hlLayer : pv.penLayer).appendChild(pathEl);
+        (s.tool === 'highlighter' ? hlFrag : penFrag).appendChild(pathEl);
       }
+      pv.hlLayer.appendChild(hlFrag);
+      pv.penLayer.appendChild(penFrag);
     }
 
     // ===== 再編集可能ベクターPDF書き出し =====
@@ -1955,7 +2708,51 @@
       const pages = doc.getPages();
 
       const serializedPages = {};
+      const serializedTextHighlights = {};
 
+      // 1. テキストハイライトを先に焼き込み
+      for (const [pageNum, thList] of this.textHighlightsByPage.entries()) {
+        if (!thList || thList.length === 0) continue;
+        const page = pages[pageNum - 1];
+        if (!page) continue;
+
+        serializedTextHighlights[String(pageNum)] = thList.map(h => ({
+          id: h.id,
+          color: h.color,
+          opacity: round2(h.opacity || 0.34),
+          text: h.text || '',
+          comment: h.comment || '',
+          rects: (h.rects || []).map(r => ({ x: round2(r.x), y: round2(r.y), w: round2(r.w), h: round2(r.h) }))
+        }));
+
+        const box = (typeof page.getCropBox === 'function' ? page.getCropBox() : null) || { x: 0, y: 0, ...page.getSize() };
+        const originX = box.x || 0;
+        const originTopY = (box.y || 0) + (box.height || page.getSize().height);
+
+        for (const h of thList) {
+          const c = hexToRgb01(h.color || '#fde047');
+          const colorObj = rgb(c.r, c.g, c.b);
+          for (const r of (h.rects || [])) {
+            const baseRectOpts = {
+              x: originX + r.x,
+              y: originTopY - r.y - r.h,
+              width: r.w,
+              height: r.h,
+              color: colorObj,
+              opacity: h.opacity || 0.34
+            };
+            try {
+              const richRectOpts = { ...baseRectOpts };
+              if (BlendMode && BlendMode.Multiply !== undefined) richRectOpts.blendMode = BlendMode.Multiply;
+              page.drawRectangle(richRectOpts);
+            } catch (_) {
+              page.drawRectangle(baseRectOpts);
+            }
+          }
+        }
+      }
+
+      // 2. 手書きストロークを焼き込み
       for (const [pageNum, strokes] of this.strokesByPage.entries()) {
         if (!strokes || strokes.length === 0) continue;
         const page = pages[pageNum - 1];
@@ -1969,7 +2766,7 @@
           width: round2(s.width),
           opacity: round2(s.opacity),
           shapeType: s.shapeType || 'free',
-          lineJoin: s.lineJoin || (s.shapeType === 'rect' ? 'miter' : 'round'),
+          lineJoin: s.lineJoin || ((s.shapeType === 'rect' || s.shapeType === 'triangle') ? 'miter' : 'round'),
           closed: Boolean(s.closed),
           points: (s.points || []).map(p => ({ x: round2(p.x), y: round2(p.y) }))
         }));
@@ -2004,7 +2801,7 @@
           let d = '';
           if (s.shapeType === 'line') {
             d = buildPolylineSvgPathD(pts, false);
-          } else if (s.shapeType === 'rect' || s.shapeType === 'ellipse') {
+          } else if (s.shapeType === 'rect' || s.shapeType === 'ellipse' || s.shapeType === 'triangle') {
             d = buildPolylineSvgPathD(pts, true);
           } else {
             d = buildCubicPdfPathD(pts);
@@ -2022,7 +2819,7 @@
           try {
             const richOpts = { ...baseOpts };
             if (LineJoinStyle) {
-              if ((s.lineJoin === 'miter' || s.shapeType === 'rect') && LineJoinStyle.Miter !== undefined) {
+              if ((s.lineJoin === 'miter' || s.shapeType === 'rect' || s.shapeType === 'triangle') && LineJoinStyle.Miter !== undefined) {
                 richOpts.borderLineJoin = LineJoinStyle.Miter;
               } else if (LineJoinStyle.Round !== undefined) {
                 richOpts.borderLineJoin = LineJoinStyle.Round;
@@ -2038,12 +2835,13 @@
         }
       }
 
-      // 編集用ストロークJSONを PDF 内部へ添付
+      // 編集用ストローク＆テキストハイライトJSONを PDF 内部へ添付
       const statePayload = {
-        version: 2,
+        version: 3,
         app: 'ReferenceStudio',
         updatedAt: new Date().toISOString(),
-        pages: serializedPages
+        pages: serializedPages,
+        textHighlights: serializedTextHighlights
       };
       const stateBytes = new TextEncoder().encode(JSON.stringify(statePayload));
       await doc.attach(stateBytes, STATE_ATTACHMENT_NAME, {

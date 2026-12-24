@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v3.3</title>
+  <title>ReferenceStudio iPad v3.4</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -98,16 +98,52 @@
     .paper-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .st-badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; font-weight: 700; border: 1px solid transparent; white-space: nowrap; }
 
-    /* ===== Studio (GoodNotes風ツールバー + 2-pane PDF & SVG Ink) ===== */
+    /* ===== Studio (2段すりガラス・アイコン中心ヘッダー + 2-pane PDF & SVG Ink) ===== */
+    body.studio-active .topbar { display: none; }
     #view-studio.active { display: flex; flex-direction: column; }
-    .studio-toolbar {
-      background: #f8fafc; border-bottom: 1px solid var(--border);
-      padding: 6px calc(10px + env(safe-area-inset-right, 0px)) 6px calc(10px + env(safe-area-inset-left, 0px));
-      display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    .gn-studio-header {
+      background: rgba(248, 250, 252, 0.86);
+      backdrop-filter: blur(18px) saturate(180%);
+      -webkit-backdrop-filter: blur(18px) saturate(180%);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+      padding: calc(6px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 6px calc(10px + env(safe-area-inset-left, 0px));
+      display: flex; flex-direction: column; gap: 5px; flex-shrink: 0;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
       position: relative; z-index: 35;
       touch-action: none;
     }
+    .gn-header-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      min-height: 34px; width: 100%;
+    }
+    .gn-header-row.tools-row {
+      justify-content: center; flex-wrap: nowrap; overflow-x: auto;
+      -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    }
+    .gn-header-row.tools-row::-webkit-scrollbar { display: none; }
+    .gn-row-group {
+      display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+    }
+    .gn-doc-center {
+      flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 0 6px;
+    }
+    .gn-doc-title {
+      font-size: 13px; font-weight: 700; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw;
+    }
+    .gn-page-pill {
+      font-size: 11px; font-weight: 700; color: var(--muted);
+      background: rgba(226, 232, 240, 0.7); padding: 2px 8px; border-radius: 999px;
+      font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0;
+    }
+    .gn-icon-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .gn-icon-btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .gn-icon-btn.dirty { background: #1d4ed8; color: #fff; border-color: #1d4ed8; box-shadow: 0 0 0 2px rgba(37,99,235,0.22); }
+    .gn-save-dot {
+      width: 6px; height: 6px; border-radius: 999px; background: #fde047; display: none;
+    }
+    .gn-icon-btn.dirty .gn-save-dot { display: inline-block; }
     .gn-capsule {
       display: inline-flex; align-items: center; gap: 2px;
       background: #e2e8f0; padding: 3px; border-radius: 11px;
@@ -250,6 +286,59 @@
       position: absolute; left: 0; top: 0;
       z-index: 22; pointer-events: none; overflow: visible;
     }
+    .lasso-svg {
+      position: absolute; left: 0; top: 0;
+      z-index: 23; pointer-events: none; overflow: visible;
+    }
+    @keyframes lasso-march {
+      to { stroke-dashoffset: -20; }
+    }
+    .lasso-marching-path {
+      animation: lasso-march 0.65s linear infinite;
+    }
+    .text-layer {
+      position: absolute; left: 0; top: 0;
+      z-index: 25;
+      transform-origin: 0 0;
+      overflow: hidden;
+      line-height: 1;
+      pointer-events: none;
+      user-select: none; -webkit-user-select: none;
+    }
+    .text-layer span, .text-layer br {
+      color: transparent;
+      position: absolute;
+      white-space: pre;
+      cursor: text;
+      transform-origin: 0% 0%;
+    }
+    .text-layer ::selection {
+      background: rgba(37, 99, 235, 0.28);
+    }
+    body.mode-text .ink-page-wrap {
+      user-select: text; -webkit-user-select: text;
+    }
+    body.mode-text .text-layer {
+      pointer-events: auto;
+      user-select: text; -webkit-user-select: text;
+    }
+    body.mode-text .live-svg {
+      pointer-events: none !important;
+    }
+    .text-comment-layer {
+      position: absolute; inset: 0;
+      z-index: 26; pointer-events: none;
+    }
+    .text-comment-pin {
+      position: absolute; left: 0; top: 0;
+      width: 22px; height: 22px; border-radius: 999px;
+      border: 1px solid rgba(217, 119, 6, 0.55);
+      background: rgba(254, 243, 199, 0.95);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
+      font-size: 11px; line-height: 1; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      pointer-events: auto; cursor: pointer;
+    }
     .shape-snap-badge {
       position: absolute; left: 0; top: 0; z-index: 32;
       display: none; pointer-events: none;
@@ -271,6 +360,10 @@
     .gesture-hud.show {
       opacity: 1; transform: translateX(-50%) translateY(0);
     }
+    .svg-text-hl-layer {
+      mix-blend-mode: multiply;
+      isolation: isolate;
+    }
     .svg-hl-layer, .live-hl-layer {
       mix-blend-mode: multiply;
       opacity: 0.34;
@@ -283,10 +376,40 @@
       background: rgba(239, 68, 68, 0.13);
       box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65);
       pointer-events: none;
-      z-index: 25;
+      z-index: 28;
       display: none;
       will-change: transform;
     }
+    .floating-action-bar {
+      position: fixed;
+      bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #fff;
+      padding: 6px 8px;
+      border-radius: 999px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: none; align-items: center; gap: 6px;
+      z-index: 1400;
+      touch-action: none;
+    }
+    .floating-action-bar.show {
+      display: inline-flex;
+      transform: translateX(-50%) translateY(0);
+    }
+    .fab-btn {
+      border: none; background: rgba(255, 255, 255, 0.12); color: #fff;
+      padding: 7px 12px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    }
+    .fab-btn:active { background: rgba(255, 255, 255, 0.24); }
+    .fab-btn.danger { background: rgba(220, 38, 38, 0.85); }
+    .fab-btn.primary { background: var(--accent); }
     .eraser-cursor-ring::after {
       content: '';
       position: absolute; left: 50%; top: 50%;
@@ -336,7 +459,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v3.3</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v3.4</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -386,44 +509,78 @@
 
     <!-- ===== 3. 手書き & PDF スタジオ ===== -->
     <section class="view" id="view-studio">
-      <div class="studio-toolbar" id="studio-toolbar">
-        <button class="gn-icon-btn" onclick="switchTab('notes')" title="棚へ戻る">← 棚</button>
+      <div class="gn-studio-header" id="studio-toolbar">
+        <!-- 1段目: ノート棚・文献・ドキュメント名・2画面・詳細・Drive保存 -->
+        <div class="gn-header-row">
+          <div class="gn-row-group">
+            <button class="gn-icon-btn" onclick="switchTab('notes')" title="ノート棚へ戻る" aria-label="ノート棚へ戻る">
+              <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <button class="gn-icon-btn" onclick="switchTab('papers')" title="文献ライブラリ" aria-label="文献ライブラリ">
+              <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </button>
+          </div>
 
-        <div class="gn-capsule" role="group" aria-label="描画ツール">
-          <button class="gn-tool-btn active" id="t-pen" onclick="setInkTool('pen')" title="ペン">
-            <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg>
-          </button>
-          <button class="gn-tool-btn" id="t-highlighter" onclick="setInkTool('highlighter')" title="蛍光ペン">
-            <svg viewBox="0 0 24 24"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
-          </button>
-          <button class="gn-tool-btn" id="t-eraser" onclick="setInkTool('eraser')" title="消しゴム">
-            <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20"/><path d="M6.5 10.5l7 7"/></svg>
-          </button>
-          <button class="gn-tool-btn" id="t-pan" onclick="setInkTool('pan')" title="スクロール">
-            <svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
-          </button>
+          <div class="gn-doc-center">
+            <span class="gn-doc-title" id="studio-doc-title">ノート未選択</span>
+            <span class="gn-page-pill" id="studio-page-indicator">0 / 0</span>
+          </div>
+
+          <div class="gn-row-group">
+            <button class="gn-icon-btn" id="btn-add-page" onclick="addStudioPage()" title="ページ追加" aria-label="ページ追加">
+              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+            </button>
+            <button class="gn-icon-btn" id="btn-toggle-split" onclick="toggleRefSplit()" title="参照PDF 2画面切替" aria-label="参照PDF 2画面切替">
+              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+            </button>
+            <button class="gn-icon-btn" onclick="toggleRefDrawer()" title="ノート詳細・参考文献" aria-label="ノート詳細・参考文献">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            </button>
+            <button class="gn-icon-btn primary" id="btn-save-studio" onclick="saveStudioPdf()" title="Google Drive へ保存" aria-label="Google Drive へ保存">
+              <svg viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/><polyline points="12 13 12 21"/><polyline points="9 16 12 13 15 16"/></svg>
+              <span class="gn-save-dot"></span>
+            </button>
+          </div>
         </div>
 
-        <div class="gn-divider"></div>
+        <!-- 2段目: Undo/Redo + アイコン中心ツール（テキスト・投げ縄・ペン・蛍光ペン・消しゴム）+ 太さ・色 -->
+        <div class="gn-header-row tools-row">
+          <div class="gn-row-group">
+            <button class="gn-icon-btn" id="btn-undo" onclick="undoInk()" title="元に戻す" aria-label="元に戻す" disabled>
+              <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+            </button>
+            <button class="gn-icon-btn" id="btn-redo" onclick="redoInk()" title="やり直す" aria-label="やり直す" disabled>
+              <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+            </button>
+          </div>
 
-        <!-- GoodNotes風 3段階太さプリセット -->
-        <div class="gn-presets" id="tool-width-group" aria-label="太さプリセット"></div>
+          <div class="gn-divider"></div>
 
-        <!-- GoodNotes風 5色カラーパレット -->
-        <div class="gn-presets" id="tool-color-group" aria-label="カラー"></div>
+          <div class="gn-capsule" role="group" aria-label="編集ツール">
+            <button class="gn-tool-btn" id="t-text" onclick="setInkTool('text')" title="PDFテキスト選択" aria-label="PDFテキスト選択">
+              <svg viewBox="0 0 24 24"><path d="M7 4h10"/><path d="M7 20h10"/><path d="M12 4v16"/></svg>
+            </button>
+            <button class="gn-tool-btn" id="t-lasso" onclick="setInkTool('lasso')" title="投げ縄" aria-label="投げ縄">
+              <svg viewBox="0 0 24 24"><ellipse cx="12" cy="9.5" rx="7.5" ry="5.5" stroke-dasharray="3 2.2"/><circle cx="8.5" cy="15.2" r="1.6" fill="currentColor" stroke="none"/><path d="M8.5 16.8c0 2.2 1.8 3.7 4 3.7 1.8 0 3.2-1 3.7-2.4"/></svg>
+            </button>
+            <button class="gn-tool-btn active" id="t-pen" onclick="setInkTool('pen')" title="ペン" aria-label="ペン">
+              <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg>
+            </button>
+            <button class="gn-tool-btn" id="t-highlighter" onclick="setInkTool('highlighter')" title="蛍光ペン" aria-label="蛍光ペン">
+              <svg viewBox="0 0 24 24"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
+            </button>
+            <button class="gn-tool-btn" id="t-eraser" onclick="setInkTool('eraser')" title="消しゴム（ストローク消去）" aria-label="消しゴム">
+              <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20"/><path d="M6.5 10.5l7 7"/></svg>
+            </button>
+          </div>
 
-        <div class="gn-divider"></div>
+          <div class="gn-divider" id="tool-opt-divider"></div>
 
-        <button class="gn-icon-btn" id="btn-undo" onclick="undoInk()" title="元に戻す" disabled>↶</button>
-        <button class="gn-icon-btn" id="btn-redo" onclick="redoInk()" title="やり直す" disabled>↷</button>
-        <button class="gn-icon-btn" onclick="zoomStudio(-0.15)" title="縮小">－</button>
-        <button class="gn-icon-btn" onclick="zoomStudio(0.15)" title="拡大">＋</button>
-        <button class="gn-icon-btn" id="btn-add-page" onclick="addStudioPage()" title="ページ追加">＋頁</button>
+          <!-- GoodNotes風 3段階太さプリセット -->
+          <div class="gn-presets" id="tool-width-group" aria-label="太さプリセット"></div>
 
-        <div style="margin-left:auto; display:flex; gap:6px; align-items:center;">
-          <button class="gn-icon-btn" id="btn-toggle-split" onclick="toggleRefSplit()">◫ 参照PDF</button>
-          <button class="gn-icon-btn" onclick="toggleRefDrawer()">📚 詳細</button>
-          <button class="btn btn-sm btn-primary" id="btn-save-studio" onclick="saveStudioPdf()">☁ Drive保存</button>
+          <!-- GoodNotes風 5色カラーパレット -->
+          <div class="gn-presets" id="tool-color-group" aria-label="カラー"></div>
         </div>
       </div>
 
@@ -441,10 +598,6 @@
         </div>
 
         <div class="studio-pane" id="pane-main-ink">
-          <div class="pane-head">
-            <span id="studio-doc-title">ノート未選択</span>
-            <span id="studio-page-indicator" style="color:var(--muted);">0 / 0</span>
-          </div>
           <div class="canvas-scroll" id="main-ink-container">
             <div class="empty-banner">ノート棚または文献タブから開いてください</div>
           </div>
@@ -514,6 +667,20 @@
   </div>
 </div>
 
+<!-- ===== 投げ縄フローティング操作バー ===== -->
+<div class="floating-action-bar" id="lasso-action-bar" role="toolbar" aria-label="投げ縄操作">
+  <button type="button" class="fab-btn" onclick="duplicateLasso()">複製</button>
+  <button type="button" class="fab-btn danger" onclick="deleteLasso()">削除</button>
+  <button type="button" class="fab-btn primary" onclick="clearLassoSelection()">完了</button>
+</div>
+
+<!-- ===== PDF テキスト選択フローティングバー ===== -->
+<div class="floating-action-bar" id="text-selection-bar" role="toolbar" aria-label="テキスト選択操作">
+  <button type="button" class="fab-btn" onpointerdown="event.preventDefault()" onmousedown="event.preventDefault()" onclick="copySelectedPdfText()">コピー</button>
+  <button type="button" class="fab-btn" onpointerdown="event.preventDefault()" onmousedown="event.preventDefault()" onclick="highlightSelectedPdfText()">ハイライト</button>
+  <button type="button" class="fab-btn primary" onpointerdown="event.preventDefault()" onmousedown="event.preventDefault()" onclick="commentSelectedPdfText()">💬 コメント</button>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="gesture-hud" id="gesture-hud"></div>
 
@@ -523,7 +690,7 @@
 <script src="./config.js"></script>
 <script src="./core.js"></script>
 <script src="./drive_sync.js"></script>
-<script src="./ink_engine.js?v=3.3"></script>
+<script src="./ink_engine.js?v=3.4"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
@@ -551,8 +718,7 @@
     eraser: {
       widths: [8, 16, 28],
       widthIdx: 1,
-      min: 4, max: 60, step: 1,
-      mode: 'stroke' // 'stroke' | 'partial'
+      min: 4, max: 60, step: 1
     }
   };
 
@@ -595,9 +761,7 @@
         if (d.colors && Number.isInteger(saved[k].colorIdx) && saved[k].colorIdx >= 0 && saved[k].colorIdx < 5) {
           d.colorIdx = saved[k].colorIdx;
         }
-        if (k === 'eraser' && (saved[k].mode === 'stroke' || saved[k].mode === 'partial')) {
-          d.mode = saved[k].mode;
-        }
+
       });
     } catch (_) {}
     return base;
@@ -641,7 +805,6 @@
     e.setHighlighterColor(toolPrefs.highlighter.colors[toolPrefs.highlighter.colorIdx]);
     e.setHighlighterWidth(toolPrefs.highlighter.widths[toolPrefs.highlighter.widthIdx]);
     e.setEraserWidth(toolPrefs.eraser.widths[toolPrefs.eraser.widthIdx]);
-    e.setEraserMode(toolPrefs.eraser.mode);
     e.setTool(activeTool);
   }
 
@@ -650,11 +813,14 @@
     const cGroup = document.getElementById('tool-color-group');
     if (!wGroup || !cGroup) return;
 
-    if (activeTool === 'pan') {
+    const optDiv = document.getElementById('tool-opt-divider');
+    if (activeTool === 'text' || activeTool === 'lasso') {
       wGroup.classList.add('hidden');
       cGroup.classList.add('hidden');
+      if (optDiv) optDiv.style.display = 'none';
       return;
     }
+    if (optDiv) optDiv.style.display = '';
 
     const cfg = toolPrefs[activeTool];
     wGroup.classList.remove('hidden');
@@ -755,11 +921,7 @@
         <input type="range" class="gn-slider" id="pop-w-slider" min="${cfg.min}" max="${cfg.max}" step="${cfg.step}" value="${w}">
         <button type="button" class="gn-step-btn" id="pop-w-plus">＋</button>
       </div>
-      ${tool === 'eraser' ? `
-        <div class="gn-seg">
-          <button type="button" class="gn-seg-btn ${cfg.mode === 'stroke' ? 'active' : ''}" id="pop-er-stroke">ストローク消去</button>
-          <button type="button" class="gn-seg-btn ${cfg.mode === 'partial' ? 'active' : ''}" id="pop-er-partial">部分消去</button>
-        </div>` : ''}
+
       <div class="gn-pop-foot">
         <span>閉じると細い順に自動整列</span>
         <button type="button" class="gn-link-btn" id="pop-w-reset">初期値に戻す</button>
@@ -815,18 +977,7 @@
       prevEl.innerHTML = previewSvg(nw);
     });
 
-    if (tool === 'eraser') {
-      const bS = document.getElementById('pop-er-stroke');
-      const bP = document.getElementById('pop-er-partial');
-      bS.addEventListener('click', () => {
-        cfg.mode = 'stroke'; saveToolPrefs(); appState.mainEngine.setEraserMode('stroke');
-        bS.classList.add('active'); bP.classList.remove('active');
-      });
-      bP.addEventListener('click', () => {
-        cfg.mode = 'partial'; saveToolPrefs(); appState.mainEngine.setEraserMode('partial');
-        bP.classList.add('active'); bS.classList.remove('active');
-      });
-    }
+
   }
 
   function onColorPresetTap(idx, btnEl) {
@@ -949,6 +1100,17 @@
       document.getElementById('view-' + t).classList.toggle('active', t === name);
       document.getElementById('tab-' + t).classList.toggle('active', t === name);
     });
+    document.body.classList.toggle('studio-active', name === 'studio');
+    if (name !== 'studio') {
+      document.body.classList.remove('mode-text');
+      const lb = document.getElementById('lasso-action-bar');
+      const tb = document.getElementById('text-selection-bar');
+      if (lb) lb.classList.remove('show');
+      if (tb) tb.classList.remove('show');
+      if (appState.mainEngine) appState.mainEngine.clearLasso();
+    } else {
+      document.body.classList.toggle('mode-text', activeTool === 'text');
+    }
     if (name === 'notes') renderNotesShelf();
     if (name === 'papers') renderPapersList();
   }
@@ -1226,7 +1388,7 @@
     document.addEventListener('gesturestart', block, { passive: false });
     document.addEventListener('gesturechange', block, { passive: false });
     document.addEventListener('gestureend', block, { passive: false });
-    document.querySelectorAll('.topbar, .studio-toolbar, .pane-head').forEach(el => {
+    document.querySelectorAll('.topbar, .studio-toolbar, .gn-studio-header, .pane-head').forEach(el => {
       el.addEventListener('touchmove', (e) => {
         if (e.touches && e.touches.length >= 2) e.preventDefault();
       }, { passive: false });
@@ -1244,7 +1406,10 @@
         enableUndoGesture: true,
         onDirtyChange: (dirty) => {
           const btn = document.getElementById('btn-save-studio');
-          btn.textContent = dirty ? '☁ Drive保存 *' : '☁ Drive保存';
+          if (btn) {
+            btn.classList.toggle('dirty', Boolean(dirty));
+            btn.title = dirty ? '未保存の変更あり — Google Drive へ保存' : 'Google Drive へ保存';
+          }
         },
         onPageChange: (cur, total) => {
           document.getElementById('studio-page-indicator').textContent = `${cur} / ${total}`;
@@ -1252,6 +1417,10 @@
         onHistoryChange: (canUndo, canRedo) => {
           document.getElementById('btn-undo').disabled = !canUndo;
           document.getElementById('btn-redo').disabled = !canRedo;
+        },
+        onLassoChange: (st) => {
+          const bar = document.getElementById('lasso-action-bar');
+          if (bar) bar.classList.toggle('show', Boolean(st));
         },
         onGestureFeedback: (kind) => {
           showGestureHud(kind === 'undo' ? '↶ 元に戻す' : '↷ やり直す');
@@ -1332,6 +1501,8 @@
     await openNoteInStudio(relPath, p.key);
     if (p.exists.annot || p.exists.orig) {
       document.getElementById('pane-ref-pdf').classList.remove('hidden');
+      const picker = document.getElementById('ref-paper-picker');
+      if (picker) picker.value = p.key;
       await loadReferencePaperPdf(p.key);
     }
   }
@@ -1360,9 +1531,19 @@
     closeToolPopover(true);
     ensureEngines();
     activeTool = t;
-    ['pen', 'highlighter', 'eraser', 'pan'].forEach(id => {
-      document.getElementById('t-' + id).classList.toggle('active', id === t);
+    ['text', 'lasso', 'pen', 'highlighter', 'eraser'].forEach(id => {
+      const btn = document.getElementById('t-' + id);
+      if (btn) btn.classList.toggle('active', id === t);
     });
+    if (t !== 'lasso' && appState.mainEngine) {
+      appState.mainEngine.clearLasso();
+    }
+    document.body.classList.toggle('mode-text', t === 'text');
+    if (t !== 'text') {
+      const tb = document.getElementById('text-selection-bar');
+      if (tb) tb.classList.remove('show');
+      try { window.getSelection()?.removeAllRanges(); } catch (_) {}
+    }
     if (t === 'pen') {
       appState.mainEngine.setPenColor(toolPrefs.pen.colors[toolPrefs.pen.colorIdx]);
       appState.mainEngine.setPenWidth(toolPrefs.pen.widths[toolPrefs.pen.widthIdx]);
@@ -1371,7 +1552,6 @@
       appState.mainEngine.setHighlighterWidth(toolPrefs.highlighter.widths[toolPrefs.highlighter.widthIdx]);
     } else if (t === 'eraser') {
       appState.mainEngine.setEraserWidth(toolPrefs.eraser.widths[toolPrefs.eraser.widthIdx]);
-      appState.mainEngine.setEraserMode(toolPrefs.eraser.mode);
     }
     appState.mainEngine.setTool(t);
     renderToolOptionsUI();
@@ -1379,7 +1559,63 @@
 
   function undoInk() { if (appState.mainEngine) appState.mainEngine.undo(); }
   function redoInk() { if (appState.mainEngine) appState.mainEngine.redo(); }
-  function zoomStudio(delta) { if (appState.mainEngine) appState.mainEngine.setScale(appState.mainEngine.scale + delta); }
+
+  function duplicateLasso() {
+    if (appState.mainEngine && appState.mainEngine.duplicateLassoSelection()) {
+      showToast('選択した線を複製しました');
+    }
+  }
+  function deleteLasso() {
+    if (appState.mainEngine && appState.mainEngine.deleteLassoSelection()) {
+      showToast('選択した線を削除しました');
+    }
+  }
+  function clearLassoSelection() {
+    if (appState.mainEngine) appState.mainEngine.clearLasso();
+  }
+
+  let selTimer = null;
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      const bar = document.getElementById('text-selection-bar');
+      if (!bar) return;
+      const sel = window.getSelection ? window.getSelection() : null;
+      const inStudio = document.body.classList.contains('studio-active');
+      const show = inStudio && activeTool === 'text' && sel && !sel.isCollapsed && sel.toString().trim().length > 0;
+      bar.classList.toggle('show', Boolean(show));
+    }, 120);
+  });
+
+  function copySelectedPdfText() {
+    const txt = (window.getSelection?.().toString() || '').trim();
+    if (!txt) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => showToast('コピーしました')).catch(() => showToast('コピーできませんでした'));
+    } else {
+      showToast('コピーしました');
+    }
+    const bar = document.getElementById('text-selection-bar');
+    if (bar) bar.classList.remove('show');
+    try { window.getSelection()?.removeAllRanges(); } catch (_) {}
+  }
+
+  function highlightSelectedPdfText() {
+    const color = toolPrefs.highlighter.colors[toolPrefs.highlighter.colorIdx] || '#fde047';
+    const h = appState.mainEngine?.addTextHighlightFromSelection(color, '');
+    const bar = document.getElementById('text-selection-bar');
+    if (bar) bar.classList.remove('show');
+    if (h) showToast('ハイライトを追加しました');
+  }
+
+  function commentSelectedPdfText() {
+    const comment = prompt('コメントを入力してください:', '');
+    if (comment === null) return;
+    const h = appState.mainEngine?.addTextHighlightFromSelection('#fde047', comment);
+    const bar = document.getElementById('text-selection-bar');
+    if (bar) bar.classList.remove('show');
+    if (h) showToast('コメントを追加しました');
+  }
   async function addStudioPage() {
     if (!appState.mainEngine || !appState.activeDoc) return;
     await appState.mainEngine.addBlankPage(appState.activeDoc.template || 'grid');
