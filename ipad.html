@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v4.1</title>
+  <title>ReferenceStudio iPad v4.2</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -311,6 +311,7 @@
     }
     .gn-icon-btn:disabled { opacity: 0.35; pointer-events: none; }
     .gn-icon-btn.on { background: #eff6ff; color: var(--accent); border-color: #93c5fd; }
+    .gn-icon-btn.gn-jp-btn { padding: 0 8px; font-size: 11px; white-space: nowrap; flex-shrink: 0; }
 
     /* ===== GoodNotes風フローティングポップオーバー ===== */
     .gn-popover {
@@ -631,7 +632,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.1</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.2</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -701,6 +702,7 @@
           </div>
 
           <div class="gn-row-group">
+            <button type="button" class="gn-icon-btn gn-jp-btn" id="btn-jp" onclick="toggleJpFontFallback()" title="日本語システムフォント強制切替（OFF）" aria-label="日本語システムフォント強制切替" aria-pressed="false">日本語表示</button>
             <button class="gn-icon-btn" id="btn-add-page" onclick="addStudioPage()" title="ページ追加" aria-label="ページ追加">
               <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
             </button>
@@ -938,14 +940,75 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="./config.js"></script>
-<script src="./core.js?v=4.1"></script>
-<script src="./drive_sync.js?v=4.1"></script>
-<script src="./ink_engine.js?v=4.1"></script>
+<script src="./core.js?v=4.2"></script>
+<script src="./drive_sync.js?v=4.2"></script>
+<script src="./ink_engine.js?v=4.2"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
+  window.PDFJS_CDN_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
+  window.PDFJS_CDN_FALLBACK_BASE = 'https://unpkg.com/pdfjs-dist@3.11.174';
   if (window.pdfjsLib) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+
+  // ===== 日本語システムフォント強制切替（disableFontFace / localStorage永続化） =====
+  const JP_FONT_FALLBACK_KEY = 'refstudio_ipad_jp_font_fallback';
+  function loadJpFontFallbackPref() {
+    try {
+      return localStorage.getItem(JP_FONT_FALLBACK_KEY) === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+  let jpFontFallbackMode = loadJpFontFallbackPref();
+  let jpToggleBusy = false;
+
+  function saveJpFontFallbackPref(enabled) {
+    try { localStorage.setItem(JP_FONT_FALLBACK_KEY, enabled ? '1' : '0'); } catch (_) {}
+  }
+
+  function syncJpFontButtonUI() {
+    const btn = document.getElementById('btn-jp');
+    if (!btn) return;
+    btn.classList.toggle('on', Boolean(jpFontFallbackMode));
+    btn.setAttribute('aria-pressed', jpFontFallbackMode ? 'true' : 'false');
+    btn.title = jpFontFallbackMode
+      ? '日本語システムフォント強制切替（ON — タップで通常表示へ）'
+      : '日本語システムフォント強制切替（OFF — 文字化け・欠落時にON）';
+  }
+
+  async function toggleJpFontFallback() {
+    if (jpToggleBusy) return;
+    const next = !jpFontFallbackMode;
+    jpFontFallbackMode = next;
+    saveJpFontFallbackPref(next);
+    syncJpFontButtonUI();
+    showToast(next ? '日本語表示（システムフォント強制）: ON' : '日本語表示（システムフォント強制）: OFF');
+
+    const tasks = [];
+    if (appState.mainEngine && typeof appState.mainEngine.setJpFontFallbackMode === 'function') {
+      tasks.push(appState.mainEngine.setJpFontFallbackMode(next));
+    }
+    if (appState.refEngine && typeof appState.refEngine.setJpFontFallbackMode === 'function') {
+      tasks.push(appState.refEngine.setJpFontFallbackMode(next));
+    }
+    if (tasks.length === 0) return;
+
+    jpToggleBusy = true;
+    const btn = document.getElementById('btn-jp');
+    if (btn) btn.disabled = true;
+    try {
+      const results = await Promise.allSettled(tasks);
+      const rejected = results.find(r => r.status === 'rejected');
+      if (rejected) {
+        console.warn('[RefStudio] 日本語表示切替エラー:', rejected.reason);
+        showToast('一部のPDF再描画に失敗しました: ' + (rejected.reason?.message || rejected.reason));
+      }
+    } finally {
+      jpToggleBusy = false;
+      if (btn) btn.disabled = false;
+    }
   }
 
   // ===== GoodNotes風ツール設定（localStorage永続化） =====
@@ -2157,6 +2220,9 @@
       appState.mainEngine.undoStack = [];
       appState.mainEngine.redoStack = [];
       appState.mainEngine.basePdfBytes = null;
+      if (appState.mainEngine.pdfDoc && typeof appState.mainEngine._destroyPdfDoc === 'function') {
+        appState.mainEngine._destroyPdfDoc(appState.mainEngine.pdfDoc);
+      }
       appState.mainEngine.pdfDoc = null;
       appState.mainEngine.pageCount = 0;
       appState.mainEngine.pageSizes = [];
@@ -2234,6 +2300,7 @@
     if (!appState.mainEngine) {
       appState.mainEngine = new InkEngine.InkDocumentEngine(document.getElementById('main-ink-container'), {
         enableUndoGesture: true,
+        jpFontFallbackMode,
         onDirtyChange: (dirty) => {
           const btn = document.getElementById('btn-save-studio');
           if (btn) {
@@ -2267,7 +2334,8 @@
     if (!appState.refEngine) {
       appState.refEngine = new InkEngine.InkDocumentEngine(document.getElementById('ref-pdf-container'), {
         readOnly: true,
-        enableUndoGesture: false
+        enableUndoGesture: false,
+        jpFontFallbackMode
       });
     }
   }
@@ -2835,6 +2903,7 @@
     bindGlobalZoomGuard();
     renderNotesShelf();
     renderToolOptionsUI();
+    syncJpFontButtonUI();
     renderStudioTabs();
   });
 </script>

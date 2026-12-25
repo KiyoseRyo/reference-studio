@@ -1,5 +1,5 @@
 // =========================================================================
-// ReferenceStudio v3.4 - ベクター手書き & PDF 書き込みエンジン
+// ReferenceStudio v4.2 - ベクター手書き & PDF 書き込みエンジン
 // - PDF.js (表示・遅延HDダブルバッファ・テキスト選択層) + 2層 SVG ベクター
 // - One-Euro 2D + Centripetal Catmull-Rom 補間
 // - GoodNotes風 長押し図形スナップ（直線・平行スナップ・円/楕円・四角形・三角形）
@@ -766,6 +766,8 @@
       this.onTextCommentClick = opts.onTextCommentClick || null;
       this.readOnly = Boolean(opts.readOnly);
       this.enableUndoGesture = opts.enableUndoGesture !== undefined ? Boolean(opts.enableUndoGesture) : !this.readOnly;
+      this.jpFontFallbackMode = Boolean(opts.jpFontFallbackMode);
+      this._resolvedCdnBase = '';
 
       this.basePdfBytes = null;
       this.hasExternalCleanBase = false;
@@ -1308,6 +1310,145 @@
       return page;
     }
 
+    // ===== PDF.js CMap・標準フォント設定（jsDelivr → unpkg → 基本設定フォールバック） =====
+    _getPdfjsCdnBases() {
+      const primary = global.PDFJS_CDN_BASE || 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
+      const fallback = global.PDFJS_CDN_FALLBACK_BASE || 'https://unpkg.com/pdfjs-dist@3.11.174';
+      const list = [];
+      for (const raw of [primary, fallback]) {
+        const clean = String(raw || '').trim().replace(/\/+$/, '');
+        if (clean && !list.includes(clean)) list.push(clean);
+      }
+      return list;
+    }
+
+    _destroyPdfDoc(doc) {
+      if (!doc) return;
+      try {
+        if (typeof doc.destroy === 'function') {
+          Promise.resolve(doc.destroy()).catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    async _resolvePdfjsCdnBase() {
+      const bases = this._getPdfjsCdnBases();
+      const cacheKey = bases.join('|');
+      if (this._resolvedCdnBase && bases.includes(this._resolvedCdnBase)) {
+        return this._resolvedCdnBase;
+      }
+      const shared = global.__rsPdfjsCdnCache;
+      if (shared && shared.key === cacheKey && shared.base && bases.includes(shared.base)) {
+        this._resolvedCdnBase = shared.base;
+        return shared.base;
+      }
+      if (typeof global.fetch !== 'function') return '';
+
+      for (const base of bases) {
+        const ctrl = (typeof global.AbortController === 'function') ? new global.AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 1800) : null;
+        try {
+          const res = await global.fetch(`${base}/package.json`, {
+            method: 'HEAD',
+            mode: 'cors',
+            cache: 'force-cache',
+            signal: ctrl ? ctrl.signal : undefined
+          });
+          if (res && (res.ok || res.status === 405)) {
+            this._resolvedCdnBase = base;
+            global.__rsPdfjsCdnCache = { key: cacheKey, base };
+            return base;
+          }
+        } catch (_) {
+          // 次の CDN 候補を試す
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+      return '';
+    }
+
+    async _openPdfDocument(bytes) {
+      const bases = this._getPdfjsCdnBases();
+      const resolved = await this._resolvePdfjsCdnBase();
+      const orderedBases = resolved
+        ? [resolved, ...bases.filter(b => b !== resolved)]
+        : bases;
+      const disableFontFace = Boolean(this.jpFontFallbackMode);
+      let lastErr = null;
+
+      for (const base of orderedBases) {
+        let loadingTask = null;
+        try {
+          loadingTask = global.pdfjsLib.getDocument({
+            data: new Uint8Array(bytes),
+            cMapUrl: `${base}/cmaps/`,
+            cMapPacked: true,
+            standardFontDataUrl: `${base}/standard_fonts/`,
+            useSystemFonts: true,
+            disableFontFace
+          });
+          const doc = await loadingTask.promise;
+          this._resolvedCdnBase = base;
+          global.__rsPdfjsCdnCache = { key: bases.join('|'), base };
+          return doc;
+        } catch (err) {
+          lastErr = err;
+          try { if (loadingTask && typeof loadingTask.destroy === 'function') loadingTask.destroy(); } catch (_) {}
+          console.warn(`[InkEngine] CMap/標準フォント付き読み込み失敗 (${base})。次の候補で再試行:`, err);
+        }
+      }
+
+      console.warn('[InkEngine] 全CDN候補で失敗したため基本設定で再試行:', lastErr);
+      const basicTask = global.pdfjsLib.getDocument({
+        data: new Uint8Array(bytes),
+        useSystemFonts: true,
+        disableFontFace
+      });
+      return await basicTask.promise;
+    }
+
+    async setJpFontFallbackMode(enabled) {
+      const next = Boolean(enabled);
+      if (this.jpFontFallbackMode === next) return;
+      this.jpFontFallbackMode = next;
+      if (!this.basePdfBytes) return;
+
+      const bytesSnap = this.basePdfBytes;
+      const prevTop = this.container.scrollTop;
+      const prevLeft = this.container.scrollLeft;
+      const prevDoc = this.pdfDoc;
+      const nextDoc = await this._openPdfDocument(bytesSnap);
+
+      // 切替連打や別ドキュメント読込との競合を防止
+      if (this.jpFontFallbackMode !== next || this.basePdfBytes !== bytesSnap) {
+        this._destroyPdfDoc(nextDoc);
+        return;
+      }
+
+      const sizes = [];
+      for (let i = 1; i <= nextDoc.numPages; i++) {
+        const page = await nextDoc.getPage(i);
+        const vp = page.getViewport({ scale: 1.0 });
+        sizes.push({ width: vp.width, height: vp.height });
+        if (this.jpFontFallbackMode !== next || this.basePdfBytes !== bytesSnap) {
+          this._destroyPdfDoc(nextDoc);
+          return;
+        }
+      }
+
+      this.clearLasso();
+      this._renderToken++;
+      this.pdfDoc = nextDoc;
+      this.pageCount = nextDoc.numPages;
+      this.pageSizes = sizes;
+      if (prevDoc && prevDoc !== nextDoc) this._destroyPdfDoc(prevDoc);
+
+      await this.renderAllPages();
+      this.container.scrollTop = prevTop;
+      this.container.scrollLeft = prevLeft;
+    }
+
     // ===== 再編集可能PDFの読み込み＆ストローク復元 =====
     async loadPdfBytes(arrayBufferOrUint8, preserveScroll = false, opts = {}) {
       if (!global.pdfjsLib) throw new Error('PDF.js が読み込まれていません。');
@@ -1449,8 +1590,11 @@
       this.markDirty(false);
       this._notifyHistory();
 
-      const loadingTask = global.pdfjsLib.getDocument({ data: new Uint8Array(this.basePdfBytes) });
-      this.pdfDoc = await loadingTask.promise;
+      const prevDoc = this.pdfDoc;
+      const nextDoc = await this._openPdfDocument(this.basePdfBytes);
+      this._renderToken++;
+      this.pdfDoc = nextDoc;
+      if (prevDoc && prevDoc !== nextDoc) this._destroyPdfDoc(prevDoc);
       this.pageCount = this.pdfDoc.numPages;
       this.pageSizes = [];
       for (let i = 1; i <= this.pageCount; i++) {
@@ -1475,8 +1619,11 @@
       this._appendTemplatePageToPdfLib(doc, rgb, templateKey);
       this.basePdfBytes = new Uint8Array(await doc.save());
 
-      const loadingTask = global.pdfjsLib.getDocument({ data: new Uint8Array(this.basePdfBytes) });
-      this.pdfDoc = await loadingTask.promise;
+      const prevDoc = this.pdfDoc;
+      const nextDoc = await this._openPdfDocument(this.basePdfBytes);
+      this._renderToken++;
+      this.pdfDoc = nextDoc;
+      if (prevDoc && prevDoc !== nextDoc) this._destroyPdfDoc(prevDoc);
       this.pageCount = this.pdfDoc.numPages;
       const newPage = await this.pdfDoc.getPage(this.pageCount);
       const baseVp = newPage.getViewport({ scale: 1.0 });
