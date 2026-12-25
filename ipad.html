@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v4.0</title>
+  <title>ReferenceStudio iPad v4.1</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -50,6 +50,8 @@
     }
     .btn:disabled { opacity: 0.38; pointer-events: none; }
     .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-danger { background: #fff; color: var(--danger); border-color: #fecaca; }
+    .btn-danger:active { background: #fef2f2; }
     .btn-dark { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.2); }
     .btn-sm { padding: 5px 10px; font-size: 12px; }
     .btn-xs { padding: 3px 8px; font-size: 11px; }
@@ -146,14 +148,40 @@
       -webkit-overflow-scrolling: touch; scrollbar-width: none;
     }
     .gn-header-row.tools-row::-webkit-scrollbar { display: none; }
+    .gn-tabs-bar {
+      display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0;
+    }
     .gn-tabs-row {
       display: flex; align-items: center; gap: 5px;
-      min-height: 30px; width: 100%;
+      min-height: 30px; flex: 1; min-width: 0;
       overflow-x: auto; flex-wrap: nowrap;
       -webkit-overflow-scrolling: touch; scrollbar-width: none;
       touch-action: pan-x;
       padding: 2px 0;
     }
+    .gn-tabs-list-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      height: 28px; padding: 0 8px; border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.42);
+      background: rgba(255, 255, 255, 0.85); color: #334155;
+      font-size: 11px; font-weight: 700; cursor: pointer;
+      flex-shrink: 0; white-space: nowrap; position: relative;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    .gn-tabs-list-btn:hover { background: #fff; border-color: #93c5fd; color: var(--accent); }
+    .gn-tabs-list-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+    .gn-tabs-count {
+      min-width: 18px; height: 16px; padding: 0 5px;
+      border-radius: 999px; background: #e2e8f0; color: #334155;
+      font-size: 10px; font-weight: 800; line-height: 16px; text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .gn-tabs-list-btn.has-dirty .gn-tabs-count { background: #fef3c7; color: #b45309; }
+    .gn-tabs-list-dirty-dot {
+      width: 6px; height: 6px; border-radius: 999px; background: #f59e0b;
+      display: none; flex-shrink: 0;
+    }
+    .gn-tabs-list-btn.has-dirty .gn-tabs-list-dirty-dot { display: inline-block; }
     .gn-tabs-row::-webkit-scrollbar { display: none; }
     .gn-tabs-empty {
       font-size: 11px; color: var(--muted); padding: 0 6px; white-space: nowrap;
@@ -523,7 +551,69 @@
       align-items: center; justify-content: center; z-index: 1000; padding: 16px;
     }
     .modal-backdrop.open { display: flex; }
-    .modal-card { background: #fff; border-radius: 14px; max-width: 480px; width: 100%; padding: 18px; display: flex; flex-direction: column; gap: 12px; max-height: 90dvh; overflow-y: auto; }
+    .modal-card { background: #fff; border-radius: 14px; max-width: 480px; width: 100%; padding: 18px; display: flex; flex-direction: column; gap: 12px; max-height: 90dvh; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+    .modal-card.modal-card-wide { max-width: 560px; overflow: hidden; }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+    .modal-close-btn {
+      width: 32px; height: 32px; border-radius: 999px;
+      border: 1px solid var(--border); background: #f8fafc; color: #334155;
+      font-size: 18px; line-height: 1; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .modal-close-btn:hover { background: #e2e8f0; color: #0f172a; }
+    .open-tabs-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+    .open-tabs-meta { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .open-tabs-list {
+      display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto;
+      overflow-y: auto; max-height: 52dvh; min-height: 0;
+      padding: 2px 1px; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+    }
+    .open-tabs-row {
+      display: flex; align-items: center; gap: 6px;
+      border: 1px solid var(--border); background: #f8fafc;
+      border-radius: 10px; padding: 4px 6px 4px 8px;
+      transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
+    }
+    .open-tabs-row.is-annot { background: #f0f7ff; }
+    .open-tabs-row.is-imported { background: #f0fdf8; }
+    .open-tabs-row.active {
+      background: #ffffff; border-color: #60a5fa;
+      box-shadow: 0 1px 6px rgba(37, 99, 235, 0.14);
+    }
+    .open-tabs-row-main {
+      flex: 1; min-width: 0; border: none; background: transparent; color: var(--text);
+      padding: 6px 4px; text-align: left; cursor: pointer;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .open-tabs-row-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .open-tabs-row-title {
+      font-size: 13px; font-weight: 700; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .open-tabs-row.active .open-tabs-row-title { color: var(--accent); }
+    .open-tabs-row-dirty {
+      width: 7px; height: 7px; border-radius: 999px; background: #f59e0b; flex-shrink: 0;
+    }
+    .open-tabs-row-sub {
+      display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap;
+    }
+    .open-tabs-row-path {
+      font-size: 11px; color: var(--muted);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+    }
+    .open-tabs-row-close {
+      width: 34px; height: 34px; border-radius: 8px;
+      border: 1px solid transparent; background: transparent; color: #64748b;
+      font-size: 18px; line-height: 1; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .open-tabs-row-close:hover { background: #fee2e2; color: var(--danger); border-color: #fecaca; }
+    .open-tabs-empty { text-align: center; color: var(--muted); font-size: 13px; padding: 28px 12px; }
+    .open-tabs-footer {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0;
+      border-top: 1px solid var(--border); padding-top: 10px;
+    }
+    .open-tabs-footer-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .toast {
       position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
       background: var(--dark); color: #fff; padding: 10px 16px; border-radius: 10px;
@@ -541,7 +631,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.0</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.1</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -627,8 +717,16 @@
           </div>
         </div>
 
-        <!-- 2段目: 開いているタブ一覧（手書きノート・文献 PDF 両対応） -->
-        <div class="gn-tabs-row" id="studio-open-tabs" role="tablist" aria-label="開いているタブ"></div>
+        <!-- 2段目: 開いているタブ一覧（手書きノート・文献 PDF 両対応） + 一覧モーダル -->
+        <div class="gn-tabs-bar">
+          <div class="gn-tabs-row" id="studio-open-tabs" role="tablist" aria-label="開いているタブ"></div>
+          <button type="button" class="gn-tabs-list-btn" id="btn-open-tabs-modal" onclick="openTabsModal()" title="開いているタブを一覧表示" aria-label="開いているタブを一覧表示" aria-haspopup="dialog" aria-controls="modal-open-tabs">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
+            <span>一覧</span>
+            <span class="gn-tabs-count" id="studio-open-tabs-count">0</span>
+            <span class="gn-tabs-list-dirty-dot" aria-hidden="true"></span>
+          </button>
+        </div>
 
         <!-- 3段目: Undo/Redo + アイコン中心ツール（テキスト・ペン・蛍光ペン・消しゴム・投げ縄）+ 太さ・色 -->
         <div class="gn-header-row tools-row">
@@ -797,6 +895,28 @@
   </div>
 </div>
 
+<!-- ===== 開いているタブ一覧モーダル ===== -->
+<div class="modal-backdrop" id="modal-open-tabs" role="dialog" aria-modal="true" aria-labelledby="modal-open-tabs-title" onclick="if (event.target === this) closeModal('modal-open-tabs')">
+  <div class="modal-card modal-card-wide">
+    <div class="modal-head">
+      <h3 id="modal-open-tabs-title" style="margin:0;">🗂 開いているタブ一覧</h3>
+      <button type="button" class="modal-close-btn" onclick="closeModal('modal-open-tabs')" aria-label="閉じる">×</button>
+    </div>
+    <div class="open-tabs-toolbar">
+      <input type="search" class="text-input" id="open-tabs-search" placeholder="タブ名・論文キー・フォルダ・種別で絞り込み..." style="flex:1; min-width:180px;" oninput="renderOpenTabsModal()">
+      <span class="open-tabs-meta" id="open-tabs-modal-meta">全 0 件</span>
+    </div>
+    <div class="open-tabs-list" id="open-tabs-modal-list" role="list"></div>
+    <div class="open-tabs-footer">
+      <div class="open-tabs-footer-group">
+        <button type="button" class="btn btn-sm" id="btn-close-other-tabs" onclick="closeOtherStudioTabs()">他をすべて閉じる</button>
+        <button type="button" class="btn btn-sm btn-danger" id="btn-close-all-tabs" onclick="closeAllStudioTabs()">すべて閉じる</button>
+      </div>
+      <button type="button" class="btn btn-sm" onclick="closeModal('modal-open-tabs')">閉じる</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== 投げ縄フローティング操作バー ===== -->
 <div class="floating-action-bar" id="lasso-action-bar" role="toolbar" aria-label="投げ縄操作">
   <button type="button" class="fab-btn" onclick="duplicateLasso()">複製</button>
@@ -818,9 +938,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="./config.js"></script>
-<script src="./core.js?v=4.0"></script>
-<script src="./drive_sync.js?v=4.0"></script>
-<script src="./ink_engine.js?v=4.0"></script>
+<script src="./core.js?v=4.1"></script>
+<script src="./drive_sync.js?v=4.1"></script>
+<script src="./ink_engine.js?v=4.1"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
@@ -1236,8 +1356,18 @@
       document.getElementById('cfg-client-id').value = DriveSync.clientId || '';
       document.getElementById('cfg-root-name').value = DriveSync.rootFolderName || 'ReferenceStudio';
       document.getElementById('cfg-master-bib').value = DriveSync.masterBibName || '__reference.bib';
+    } else if (id === 'modal-open-tabs') {
+      const searchEl = document.getElementById('open-tabs-search');
+      if (searchEl) searchEl.value = '';
+      renderOpenTabsModal();
     }
     document.getElementById(id).classList.add('open');
+    if (id === 'modal-open-tabs') {
+      const activeRow = document.querySelector('#open-tabs-modal-list .open-tabs-row.active');
+      if (activeRow && typeof activeRow.scrollIntoView === 'function') {
+        try { activeRow.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+      }
+    }
   }
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
@@ -1827,33 +1957,174 @@
     return appState.openTabs.find(t => t.key === appState.activeTabKey) || null;
   }
 
-  function renderStudioTabs() {
-    const bar = document.getElementById('studio-open-tabs');
-    if (!bar) return;
-    if (appState.openTabs.length === 0) {
-      bar.innerHTML = '<span class="gn-tabs-empty">開いているタブはありません（ノート棚・文献から開く）</span>';
+  function getTabTypeMeta(type) {
+    if (type === 'annot') return { icon: '🖍', label: '文献PDF', pillCls: 'pill-blue', rowCls: 'is-annot' };
+    if (type === 'imported') return { icon: '📑', label: '取り込みPDF', pillCls: 'pill-emerald', rowCls: 'is-imported' };
+    return { icon: '📓', label: 'ノート', pillCls: 'pill-cyan', rowCls: '' };
+  }
+
+  function updateOpenTabsButton() {
+    const btn = document.getElementById('btn-open-tabs-modal');
+    const cnt = document.getElementById('studio-open-tabs-count');
+    const total = appState.openTabs.length;
+    const dirtyCount = appState.openTabs.filter(t => t.dirty).length;
+    if (cnt) cnt.textContent = String(total);
+    if (btn) {
+      btn.classList.toggle('has-dirty', dirtyCount > 0);
+      btn.title = dirtyCount > 0
+        ? `開いているタブを一覧表示（${total}件・未保存 ${dirtyCount}件）`
+        : `開いているタブを一覧表示（${total}件）`;
+    }
+  }
+
+  function openTabsModal() {
+    openModal('modal-open-tabs');
+  }
+
+  function renderOpenTabsModal() {
+    const modal = document.getElementById('modal-open-tabs');
+    const listEl = document.getElementById('open-tabs-modal-list');
+    const metaEl = document.getElementById('open-tabs-modal-meta');
+    const searchEl = document.getElementById('open-tabs-search');
+    const otherBtn = document.getElementById('btn-close-other-tabs');
+    const allBtn = document.getElementById('btn-close-all-tabs');
+    if (!modal || !listEl) return;
+
+    const total = appState.openTabs.length;
+    const dirtyCount = appState.openTabs.filter(t => t.dirty).length;
+    const hasActiveInList = appState.openTabs.some(t => t.key === appState.activeTabKey);
+    const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+
+    const filtered = appState.openTabs.filter(t => {
+      if (!q) return true;
+      const tm = getTabTypeMeta(t.type);
+      const hay = `${t.title || ''} ${t.tooltip || ''} ${t.relPath || ''} ${t.paperKey || ''} ${tm.label}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (metaEl) {
+      const countTxt = q ? `${filtered.length} / ${total} 件` : `全 ${total} 件`;
+      metaEl.textContent = dirtyCount > 0 ? `${countTxt}・未保存 ${dirtyCount} 件` : countTxt;
+    }
+    if (otherBtn) otherBtn.disabled = !hasActiveInList || total <= 1;
+    if (allBtn) allBtn.disabled = total === 0;
+
+    if (total === 0) {
+      listEl.innerHTML = '<div class="open-tabs-empty">開いているタブはありません。ノート棚または文献タブから開いてください。</div>';
       return;
     }
-    bar.innerHTML = appState.openTabs.map(t => {
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div class="open-tabs-empty">「${esc(q)}」に一致するタブがありません。</div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.map(t => {
       const isAct = t.key === appState.activeTabKey;
-      const icon = t.type === 'annot' ? '🖍' : (t.type === 'imported' ? '📑' : '📓');
+      const tm = getTabTypeMeta(t.type);
       const tip = t.tooltip || t.title;
-      const typeCls = t.type === 'annot' ? 'is-annot' : (t.type === 'imported' ? 'is-imported' : '');
-      const cls = ['gn-doc-tab', typeCls, isAct ? 'active' : '', t.dirty ? 'dirty' : '']
-        .filter(Boolean).join(' ');
+      const subText = t.tooltip && t.tooltip !== t.title ? t.tooltip : (t.relPath || '');
+      const cls = ['open-tabs-row', tm.rowCls, isAct ? 'active' : ''].filter(Boolean).join(' ');
       return `
-        <div class="${cls}" role="presentation">
-          <button type="button" class="gn-doc-tab-main" role="tab" aria-selected="${isAct}" title="${esc(tip)}" onclick="activateStudioTab(${jsAttr(t.key)})">
-            <span aria-hidden="true">${icon}</span>
-            <span class="gn-doc-tab-label">${esc(t.title)}</span>
-            <span class="gn-doc-tab-dirty" aria-hidden="true"></span>
+        <div class="${cls}" role="listitem">
+          <button type="button" class="open-tabs-row-main" title="${esc(tip)}" onclick="activateStudioTabFromModal(${jsAttr(t.key)})">
+            <span class="open-tabs-row-title-line">
+              <span aria-hidden="true">${tm.icon}</span>
+              <span class="open-tabs-row-title">${esc(t.title)}</span>
+              ${t.dirty ? '<span class="open-tabs-row-dirty" title="未保存の変更あり" aria-label="未保存の変更あり"></span>' : ''}
+              ${isAct ? '<span class="pill pill-blue" style="font-size:10px; padding:1px 6px;">表示中</span>' : ''}
+            </span>
+            <span class="open-tabs-row-sub">
+              <span class="pill ${tm.pillCls}" style="font-size:10px; padding:1px 6px;">${tm.label}</span>
+              ${t.dirty ? '<span class="pill pill-amber" style="font-size:10px; padding:1px 6px;">未保存</span>' : ''}
+              <span class="open-tabs-row-path">${esc(subText)}</span>
+            </span>
           </button>
-          <button type="button" class="gn-doc-tab-close" title="タブを閉じる" aria-label="${esc(t.title)} を閉じる" onclick="closeStudioTab(${jsAttr(t.key)}, event)">×</button>
+          <button type="button" class="open-tabs-row-close" title="タブを閉じる" aria-label="${esc(t.title)} を閉じる" onclick="closeStudioTabFromModal(${jsAttr(t.key)}, event)">×</button>
         </div>`;
     }).join('');
-    const activeEl = bar.querySelector('.gn-doc-tab.active');
-    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-      try { activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+  }
+
+  async function activateStudioTabFromModal(tabKey) {
+    const ok = await activateStudioTab(tabKey);
+    if (ok) {
+      closeModal('modal-open-tabs');
+    } else if (document.getElementById('modal-open-tabs')?.classList.contains('open')) {
+      renderOpenTabsModal();
+    }
+  }
+
+  async function closeStudioTabFromModal(tabKey, ev) {
+    if (ev) ev.stopPropagation();
+    await closeStudioTab(tabKey, ev);
+    if (appState.openTabs.length === 0) {
+      closeModal('modal-open-tabs');
+    } else {
+      renderOpenTabsModal();
+    }
+  }
+
+  function closeOtherStudioTabs() {
+    const keepKey = appState.activeTabKey;
+    if (!keepKey || !appState.openTabs.some(t => t.key === keepKey)) return;
+    const others = appState.openTabs.filter(t => t.key !== keepKey);
+    if (others.length === 0) return;
+    const dirtyOthers = others.filter(t => t.dirty);
+    if (dirtyOthers.length > 0 && !confirm(`他の未保存タブ（${dirtyOthers.length}件）を閉じますか？`)) {
+      return;
+    }
+    appState.openTabs = appState.openTabs.filter(t => t.key === keepKey);
+    renderStudioTabs();
+    showToast(`他のタブを ${others.length} 件閉じました`);
+  }
+
+  function closeAllStudioTabs() {
+    const total = appState.openTabs.length;
+    if (total === 0) return;
+    const dirtyTabs = appState.openTabs.filter(t => t.dirty);
+    if (dirtyTabs.length > 0) {
+      const msg = dirtyTabs.length === 1
+        ? `「${dirtyTabs[0].title}」に未保存の変更があります。すべてのタブを閉じますか？`
+        : `${dirtyTabs.length} 件のタブに未保存の変更があります。すべてのタブを閉じますか？`;
+      if (!confirm(msg)) return;
+    }
+    appState.openTabs = [];
+    resetStudioEmptyState();
+    closeModal('modal-open-tabs');
+    showToast(`タブを ${total} 件閉じました`);
+  }
+
+  function renderStudioTabs() {
+    updateOpenTabsButton();
+    const bar = document.getElementById('studio-open-tabs');
+    if (bar) {
+      if (appState.openTabs.length === 0) {
+        bar.innerHTML = '<span class="gn-tabs-empty">開いているタブはありません（ノート棚・文献から開く）</span>';
+      } else {
+        bar.innerHTML = appState.openTabs.map(t => {
+          const isAct = t.key === appState.activeTabKey;
+          const tm = getTabTypeMeta(t.type);
+          const tip = t.tooltip || t.title;
+          const cls = ['gn-doc-tab', tm.rowCls, isAct ? 'active' : '', t.dirty ? 'dirty' : '']
+            .filter(Boolean).join(' ');
+          return `
+            <div class="${cls}" role="presentation">
+              <button type="button" class="gn-doc-tab-main" role="tab" aria-selected="${isAct}" title="${esc(tip)}" onclick="activateStudioTab(${jsAttr(t.key)})">
+                <span aria-hidden="true">${tm.icon}</span>
+                <span class="gn-doc-tab-label">${esc(t.title)}</span>
+                <span class="gn-doc-tab-dirty" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="gn-doc-tab-close" title="タブを閉じる" aria-label="${esc(t.title)} を閉じる" onclick="closeStudioTab(${jsAttr(t.key)}, event)">×</button>
+            </div>`;
+        }).join('');
+        const activeEl = bar.querySelector('.gn-doc-tab.active');
+        if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+          try { activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+        }
+      }
+    }
+    const modal = document.getElementById('modal-open-tabs');
+    if (modal && modal.classList.contains('open')) {
+      renderOpenTabsModal();
     }
   }
 
@@ -2552,6 +2823,13 @@
     await saveNotesMetaToDrive();
     showToast('参考文献の紐づけを解除しました');
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const m = document.getElementById('modal-open-tabs');
+      if (m && m.classList.contains('open')) closeModal('modal-open-tabs');
+    }
+  });
 
   window.addEventListener('DOMContentLoaded', () => {
     bindGlobalZoomGuard();
