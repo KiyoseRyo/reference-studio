@@ -1,5 +1,5 @@
 // =========================================================================
-// ReferenceStudio v4.2 - ベクター手書き & PDF 書き込みエンジン
+// ReferenceStudio v4.4 - ベクター手書き & PDF 書き込みエンジン
 // - PDF.js (表示・遅延HDダブルバッファ・テキスト選択層) + 2層 SVG ベクター
 // - One-Euro 2D + Centripetal Catmull-Rom 補間
 // - GoodNotes風 長押し図形スナップ（直線・平行スナップ・円/楕円・四角形・三角形）
@@ -14,7 +14,6 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const STATE_ATTACHMENT_NAME = 'pdf_studio_pro_state.json';
   const BASE_PDF_ATTACHMENT_NAME = 'refstudio_clean_base.pdf';
-  const MAX_EMBEDDED_BASE_BYTES = 12 * 1024 * 1024; // 12MB (外部原本がある論文PDFの肥大化防止)
   const MAX_UNDO = 35;
 
   const TEMPLATES = {
@@ -278,10 +277,11 @@
       const p = dense[0];
       return `M ${p.x.toFixed(2)} ${p.y.toFixed(2)} L ${(p.x + 0.01).toFixed(2)} ${p.y.toFixed(2)}`;
     }
-    const parts = new Array(dense.length - 1);
+    const parts = new Array(dense.length);
+    parts[0] = `M ${dense[0].x.toFixed(2)} ${dense[0].y.toFixed(2)}`;
     for (let i = 1; i < dense.length; i++) {
-      const a = dense[i - 1], b = dense[i];
-      parts[i - 1] = `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} L ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+      const p = dense[i];
+      parts[i] = `L ${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
     }
     return parts.join(' ');
   }
@@ -810,6 +810,7 @@
       this.tool = t;
       this.hideAllEraserRings();
       this.updateCursors();
+      if (t === 'text') this._ensureVisibleTextLayers();
     }
     setColor(c) {
       if (this.tool === 'highlighter') this.highlighterColor = c;
@@ -1253,6 +1254,7 @@
         }
       }
       if (need) await this._rerenderPdfCanvases();
+      if (this.tool === 'text') await this._ensureVisibleTextLayers();
     }
 
     // ===== テンプレートPDF生成 =====
@@ -1455,8 +1457,8 @@
       const prevTop = preserveScroll ? this.container.scrollTop : 0;
       const prevLeft = preserveScroll ? this.container.scrollLeft : 0;
       const inputBytes = arrayBufferOrUint8 instanceof Uint8Array
-        ? new Uint8Array(arrayBufferOrUint8)
-        : new Uint8Array(arrayBufferOrUint8.slice(0));
+        ? arrayBufferOrUint8
+        : new Uint8Array(arrayBufferOrUint8);
 
       this.hasExternalCleanBase = Boolean(opts.hasExternalCleanBase);
       this.clearLasso();
@@ -1473,7 +1475,7 @@
       // 埋め込み編集データの抽出を試みる（参照専用ペインではスキップ可）
       if (!this.readOnly && global.PDFLib) {
         try {
-          const pdfLibDoc = await global.PDFLib.PDFDocument.load(new Uint8Array(inputBytes), { ignoreEncryption: true });
+          const pdfLibDoc = await global.PDFLib.PDFDocument.load(inputBytes, { ignoreEncryption: true });
           const stateRaw = extractEmbeddedFileBytes(pdfLibDoc, STATE_ATTACHMENT_NAME);
           if (stateRaw && stateRaw.length > 0) {
             const stateJson = JSON.parse(new TextDecoder('utf-8').decode(stateRaw));
@@ -1484,7 +1486,7 @@
             if (!baseFound && typeof opts.getFallbackCleanPdfBytes === 'function') {
               try {
                 const fb = await opts.getFallbackCleanPdfBytes();
-                if (fb) baseFound = fb instanceof Uint8Array ? new Uint8Array(fb) : new Uint8Array(fb.slice(0));
+                if (fb) baseFound = fb instanceof Uint8Array ? fb : new Uint8Array(fb);
               } catch (fbErr) {
                 console.warn('[InkEngine] 原本PDFフォールバック取得失敗:', fbErr);
               }
@@ -1586,7 +1588,7 @@
         }
       }
 
-      this.basePdfBytes = new Uint8Array(cleanBaseBytes);
+      this.basePdfBytes = (cleanBaseBytes === inputBytes) ? new Uint8Array(inputBytes) : cleanBaseBytes;
       this.markDirty(false);
       this._notifyHistory();
 
@@ -1615,9 +1617,10 @@
     async addBlankPage(templateKey = 'grid') {
       if (!this.basePdfBytes) throw new Error('PDF が読み込まれていません。');
       const { PDFDocument, rgb } = global.PDFLib;
-      const doc = await PDFDocument.load(new Uint8Array(this.basePdfBytes), { ignoreEncryption: true });
+      const doc = await PDFDocument.load(this.basePdfBytes, { ignoreEncryption: true });
       this._appendTemplatePageToPdfLib(doc, rgb, templateKey);
-      this.basePdfBytes = new Uint8Array(await doc.save());
+      this.basePdfBytes = await doc.save();
+      this.hasExternalCleanBase = false;
 
       const prevDoc = this.pdfDoc;
       const nextDoc = await this._openPdfDocument(this.basePdfBytes);
@@ -1687,8 +1690,7 @@
         class: 'ink-svg',
         viewBox: `0 0 ${baseVp.width} ${baseVp.height}`,
         width: vp.width.toFixed(2),
-        height: vp.height.toFixed(2),
-        'shape-rendering': 'geometricPrecision'
+        height: vp.height.toFixed(2)
       });
       const textHlLayer = createSvgEl('g', { class: 'svg-text-hl-layer' });
       const hlLayer = createSvgEl('g', { class: 'svg-hl-layer' });
@@ -1701,8 +1703,7 @@
         class: 'live-svg',
         viewBox: `0 0 ${baseVp.width} ${baseVp.height}`,
         width: vp.width.toFixed(2),
-        height: vp.height.toFixed(2),
-        'shape-rendering': 'geometricPrecision'
+        height: vp.height.toFixed(2)
       });
       const liveHlLayer = createSvgEl('g', { class: 'live-hl-layer' });
       const livePenLayer = createSvgEl('g', { class: 'live-pen-layer' });
@@ -1765,30 +1766,15 @@
         eraserRing, badge,
         baseW: baseVp.width, baseH: baseVp.height,
         width: vp.width, height: vp.height, pageNum,
-        renderedScale: 0
+        renderedScale: 0,
+        textLayerRendered: false,
+        textLayerLoading: false
       };
 
       await this._renderSinglePdfCanvas(pv, this.scale, token);
       if (token !== this._renderToken) return null;
 
-      // PDF テキストレイヤー構築（失敗しても描画は継続）
-      if (!this.readOnly && global.pdfjsLib && typeof global.pdfjsLib.renderTextLayer === 'function') {
-        try {
-          const textContent = await page.getTextContent();
-          if (token !== this._renderToken) return null;
-          textLayer.innerHTML = '';
-          const task = global.pdfjsLib.renderTextLayer({
-            textContentSource: textContent,
-            container: textLayer,
-            viewport: baseVp,
-            textDivs: []
-          });
-          if (task && task.promise) await task.promise;
-          if (token !== this._renderToken) return null;
-        } catch (tlErr) {
-          console.warn('[InkEngine] textLayer 描画スキップ:', tlErr);
-        }
-      }
+      // PDF テキストレイヤーはテキスト選択ツール選択時かつ可視ページのみ遅延生成
 
       if (!this.readOnly) this._bindPointerEvents(pv);
       this.pageViews.set(pageNum, pv);
@@ -1813,6 +1799,47 @@
         this.pageViews.set(pageNum, pv);
       }
       this.updateCursors();
+      if (this.tool === 'text') this._ensureVisibleTextLayers();
+    }
+
+    async _ensureTextLayerForPage(pv, token = this._renderToken) {
+      if (this.readOnly || this.tool !== 'text') return;
+      if (!this.pdfDoc || !pv || !pv.textLayer || pv.textLayerRendered || pv.textLayerLoading) return;
+      if (!global.pdfjsLib || typeof global.pdfjsLib.renderTextLayer !== 'function') return;
+      pv.textLayerLoading = true;
+      try {
+        const page = await this.pdfDoc.getPage(pv.pageNum);
+        if (token !== this._renderToken || this.tool !== 'text' || !this.pageViews.has(pv.pageNum)) return;
+        const baseVp = page.getViewport({ scale: 1.0 });
+        const textContent = await page.getTextContent();
+        if (token !== this._renderToken || this.tool !== 'text' || !this.pageViews.has(pv.pageNum)) return;
+        pv.textLayer.innerHTML = '';
+        const task = global.pdfjsLib.renderTextLayer({
+          textContentSource: textContent,
+          container: pv.textLayer,
+          viewport: baseVp,
+          textDivs: []
+        });
+        if (task && task.promise) await task.promise;
+        if (token !== this._renderToken) return;
+        pv.textLayerRendered = true;
+      } catch (tlErr) {
+        console.warn('[InkEngine] textLayer 描画スキップ:', tlErr);
+      } finally {
+        pv.textLayerLoading = false;
+      }
+    }
+
+    async _ensureVisibleTextLayers() {
+      if (this.readOnly || this.tool !== 'text' || !this.pdfDoc || this.pageViews.size === 0) return;
+      const token = this._renderToken;
+      const visible = this._getVisiblePageSet(500);
+      for (const pageNum of visible) {
+        if (token !== this._renderToken || this.tool !== 'text') return;
+        const pv = this.pageViews.get(pageNum);
+        if (!pv || pv.textLayerRendered || pv.textLayerLoading) continue;
+        await this._ensureTextLayerForPage(pv, token);
+      }
     }
 
     _makeStrokePathEl(s) {
@@ -1882,8 +1909,11 @@
         this._rafId = 0;
         const ad = this.activeDraw;
         if (!ad || ad.mode !== 'draw' || !ad.livePath) return;
-        ad.livePath.setAttribute('d', buildStrokeSvgPathD(ad.stroke));
-        ad.livePath.setAttribute('stroke-linejoin', ad.stroke.lineJoin || 'round');
+        const st = ad.stroke;
+        const isShape = st.shapeType === 'line' || st.shapeType === 'rect' || st.shapeType === 'ellipse' || st.shapeType === 'triangle';
+        const d = isShape ? buildStrokeSvgPathD(st) : buildPolylineSvgPathD(st.points, false);
+        ad.livePath.setAttribute('d', d);
+        ad.livePath.setAttribute('stroke-linejoin', st.lineJoin || 'round');
       });
     }
 
@@ -1900,8 +1930,8 @@
       target.addEventListener('touchstart', handleStylusTouch, { passive: false });
       target.addEventListener('touchmove', handleStylusTouch, { passive: false });
 
-      const getCoords = (e) => {
-        const rect = target.getBoundingClientRect();
+      const getCoords = (e, rectOverride = null) => {
+        const rect = rectOverride || target.getBoundingClientRect();
         const lx = e.clientX - rect.left;
         const ly = e.clientY - rect.top;
         const sx = lx / (rect.width / pv.baseW);
@@ -1940,8 +1970,10 @@
           ad.livePath.setAttribute('d', buildStrokeSvgPathD(ad.stroke));
           ad.livePath.setAttribute('stroke-linejoin', ad.stroke.lineJoin);
           const cur = ad.lastRaw || anchorPt;
-          this._showSnapVisual(pv, recognized.label, cur.lx || (cur.x * this.scale), cur.ly || (cur.y * this.scale), recognized.parallelRef || null);
-        }, 450);
+          const badgeX = Number.isFinite(cur.lx) ? cur.lx : (cur.x * this.scale);
+          const badgeY = Number.isFinite(cur.ly) ? cur.ly : (cur.y * this.scale);
+          this._showSnapVisual(pv, recognized.label, badgeX, badgeY, recognized.parallelRef || null);
+        }, 330);
       };
 
       target.addEventListener('pointerdown', (e) => {
@@ -1965,6 +1997,7 @@
             this.activeDraw = {
               mode: 'lasso-resize',
               pointerId: e.pointerId,
+              pointerType: e.pointerType || '',
               pageNum: pv.pageNum,
               handle: hit.handle,
               anchor: hit.anchor,
@@ -1984,6 +2017,7 @@
             this.activeDraw = {
               mode: 'lasso-move',
               pointerId: e.pointerId,
+              pointerType: e.pointerType || '',
               pageNum: pv.pageNum,
               initBBox: { ...this.lassoState.bbox },
               startX: c.x,
@@ -2010,6 +2044,7 @@
           this.activeDraw = {
             mode: 'lasso-draw',
             pointerId: e.pointerId,
+            pointerType: e.pointerType || '',
             pageNum: pv.pageNum,
             points: loopPts,
             loopEl
@@ -2023,6 +2058,7 @@
           this.activeDraw = {
             mode: 'eraser',
             pointerId: e.pointerId,
+            pointerType: e.pointerType || '',
             pageNum: pv.pageNum,
             prevX: c.x,
             prevY: c.y,
@@ -2057,6 +2093,7 @@
         this.activeDraw = {
           mode: 'draw',
           pointerId: e.pointerId,
+          pointerType: e.pointerType || '',
           pageNum: pv.pageNum,
           stroke,
           filter,
@@ -2068,12 +2105,13 @@
           snapMeta: null,
           existingSegs: null
         };
-        armHoldTimer(this.activeDraw, c);
+        armHoldTimer(this.activeDraw, fp);
       });
 
       target.addEventListener('pointermove', (e) => {
         if (this.readOnly || e.pointerType === 'touch') return;
-        const c = getCoords(e);
+        const cachedRect = target.getBoundingClientRect();
+        const c = getCoords(e, cachedRect);
 
         if (this.tool === 'eraser') {
           this._showEraserRing(pv, c.lx, c.ly);
@@ -2088,7 +2126,7 @@
 
         if (ad.mode === 'lasso-draw') {
           for (const ev of events) {
-            const p = getCoords(ev);
+            const p = getCoords(ev, cachedRect);
             const prev = ad.points[ad.points.length - 1];
             if (!prev || distSq(prev.x, prev.y, p.x, p.y) >= 2.25) {
               ad.points.push({ x: p.x, y: p.y });
@@ -2150,7 +2188,7 @@
 
         if (ad.mode === 'eraser') {
           for (const ev of events) {
-            const p = getCoords(ev);
+            const p = getCoords(ev, cachedRect);
             this._eraseSweep(pv.pageNum, ad.prevX, ad.prevY, p.x, p.y);
             ad.prevX = p.x;
             ad.prevY = p.y;
@@ -2210,9 +2248,10 @@
         }
 
         const arr = ad.stroke.points;
-        const holdTolSq = 5.5 * 5.5;
+        const holdTol = Math.max(4, 9 / Math.max(0.25, this.scale));
+        const holdTolSq = holdTol * holdTol;
         for (const ev of events) {
-          const p = getCoords(ev);
+          const p = getCoords(ev, cachedRect);
           const fp = ad.filter.filter(p.x, p.y, p.tMs);
           const prev = arr[arr.length - 1];
           if (!prev || distSq(prev.x, prev.y, fp.x, fp.y) >= 0.0625) {
@@ -2220,7 +2259,7 @@
           }
           ad.lastRaw = p;
           if (ad.holdAnchor && distSq(ad.holdAnchor.x, ad.holdAnchor.y, fp.x, fp.y) > holdTolSq) {
-            armHoldTimer(ad, p);
+            armHoldTimer(ad, fp);
           }
         }
         this._scheduleLiveUpdate();
@@ -2321,8 +2360,11 @@
           list.push(ad.stroke);
           this.strokesByPage.set(pv.pageNum, list);
 
-          // WebKit SVG 合成抜け防止のためページ単位で確実に再描画整合
-          this.redrawInkPage(pv.pageNum);
+          // 確定した1本のみ該当レイヤーへ追加（O(1)）
+          if (ad.stroke.points && ad.stroke.points.length > 0) {
+            const finalPath = this._makeStrokePathEl(ad.stroke);
+            (ad.stroke.tool === 'highlighter' ? pv.hlLayer : pv.penLayer).appendChild(finalPath);
+          }
 
           this._pushUndo({ type: 'add', pageNum: pv.pageNum, stroke: cloneStroke(ad.stroke) });
           this.markDirty(true);
@@ -2337,9 +2379,11 @@
       };
 
       const handleTouchRelease = (e) => {
+        const ad = this.activeDraw;
+        if (ad && ad.pageNum === pv.pageNum && ad.pointerType !== 'touch') return;
         if (pv.eraserRing) pv.eraserRing.style.display = 'none';
         target.style.touchAction = 'pan-x pan-y';
-        if (this.activeDraw && this.activeDraw.pageNum === pv.pageNum && (!e.touches || e.touches.length === 0)) {
+        if (ad && ad.pageNum === pv.pageNum && ad.pointerType === 'touch' && (!e.touches || e.touches.length === 0)) {
           finish(null);
         }
       };
@@ -2851,7 +2895,7 @@
       if (!this.basePdfBytes) throw new Error('PDF が読み込まれていません。');
       if (!global.PDFLib) throw new Error('pdf-lib が読み込まれていません。');
       const { PDFDocument, rgb, LineCapStyle, LineJoinStyle, BlendMode } = global.PDFLib;
-      const doc = await PDFDocument.load(new Uint8Array(this.basePdfBytes), { ignoreEncryption: true });
+      const doc = await PDFDocument.load(this.basePdfBytes, { ignoreEncryption: true });
       const pages = doc.getPages();
 
       const serializedPages = {};
@@ -2977,7 +3021,15 @@
             }
             page.drawSvgPath(d, richOpts);
           } catch (_) {
-            page.drawSvgPath(d, baseOpts);
+            const fbOpts = { ...baseOpts };
+            if (s.tool === 'highlighter' && BlendMode && BlendMode.Multiply !== undefined) {
+              fbOpts.blendMode = BlendMode.Multiply;
+            }
+            try {
+              page.drawSvgPath(d, fbOpts);
+            } catch (__) {
+              page.drawSvgPath(d, baseOpts);
+            }
           }
         }
       }
@@ -2996,10 +3048,10 @@
         description: 'ReferenceStudio editable ink state'
       });
 
-      // 下地クリーン原本PDFを添付（巨大論文PDFで外部原本がある場合のみ省略して軽量化）
-      const shouldEmbedBase = !this.hasExternalCleanBase || this.basePdfBytes.byteLength <= MAX_EMBEDDED_BASE_BYTES;
+      // 下地クリーン原本PDFを添付（外部原本がある論文PDFはサイズを問わず二重埋め込みを省略して軽量化）
+      const shouldEmbedBase = !this.hasExternalCleanBase;
       if (shouldEmbedBase) {
-        await doc.attach(new Uint8Array(this.basePdfBytes), BASE_PDF_ATTACHMENT_NAME, {
+        await doc.attach(this.basePdfBytes, BASE_PDF_ATTACHMENT_NAME, {
           mimeType: 'application/pdf',
           description: 'ReferenceStudio clean base PDF'
         });
