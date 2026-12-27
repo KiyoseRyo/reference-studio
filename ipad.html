@@ -2645,34 +2645,46 @@
     }
   }
 
-  async function promptNewFolder(rootKind) {
+  async function promptNewFolder(targetRoot) {
     if (!DriveSync.isSignedIn()) { showToast('先に Google Drive に同期してください'); return; }
-    const targetKind = (rootKind === 'imported' || rootKind === 'ink')
-      ? rootKind
-      : ((appState.shelfKind === 'imported' || appState.shelfFolderRoot === 'imported') ? 'imported' : 'ink');
-    const rootDir = targetKind === 'imported'
-      ? (appState.importedRootDir || Core.IMPORTED_ROOT_DIR || '05_Imported_PDFs')
-      : '03_Handwritten_Notes';
-    const label = targetKind === 'imported' ? '取り込みPDF' : '手書きノート';
-    const name = prompt(`${label}用フォルダを作成（${rootDir}/ 配下・例: 講義/流体力学）:`);
+    const rootKind = targetRoot || (appState.shelfFolderRoot === 'imported' || appState.shelfScope === 'imported' ? 'imported' : 'ink');
+    const rootDir = rootKind === 'imported' ? (appState.importedRootDir || Core.IMPORTED_ROOT_DIR) : Core.INK_ROOT_DIR;
+    const label = rootKind === 'imported' ? '取り込みPDF' : '手書きノート';
+
+    const trimmedBase = (appState.shelfFolderRoot === rootKind && appState.shelfFolder && appState.shelfFolder !== '__ROOT__')
+      ? Core.normalizeRelPath(appState.shelfFolder)
+      : '';
+    const promptBase = trimmedBase ? `${rootDir}/${trimmedBase}/` : `${rootDir}/`;
+    const name = prompt(`作成する${label}フォルダ名（${promptBase} 配下、例: 講義/流体力学。先頭に / でルート直下）:`);
     if (!name || !name.trim()) return;
-    const clean = name.trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
-    if (!clean) return;
+
+    const rawTrimmed = name.trim();
+    const startedAtRoot = /^[\\＼￥／/]/.test(rawTrimmed);
+    const inputClean = rawTrimmed
+      .replace(/[\\＼￥／]/g, '/')
+      .replace(/\/+/g, '/')
+      .replace(/^\/+|\/+$/g, '');
+    if (!inputClean) return;
+
+    const clean = (!startedAtRoot && trimmedBase) ? `${trimmedBase}/${inputClean}` : inputClean;
+
     try {
       setSyncPill('フォルダ作成中...', 'warn');
       await DriveSync.ensureFolderPath(`${rootDir}/${clean}`);
-      const list = targetKind === 'imported' ? appState.importedFolders : appState.inkFolders;
-      const segs = clean.split('/').filter(Boolean);
+      const list = rootKind === 'imported' ? appState.importedFolders : appState.inkFolders;
       let acc = '';
-      for (const seg of segs) {
-        acc = acc ? `${acc}/${seg}` : seg;
+      for (const part of clean.split('/').filter(Boolean)) {
+        acc = acc ? `${acc}/${part}` : part;
         if (!list.includes(acc)) list.push(acc);
       }
       list.sort((a, b) => a.localeCompare(b, 'ja'));
       renderNotesShelf();
       setSyncPill('同期済', 'ok');
-      showToast(`${label}フォルダ「${clean}」を作成しました`);
-    } catch (err) { showToast('フォルダ作成エラー: ' + err.message); }
+      showToast(`フォルダ「${clean}」を作成しました`);
+    } catch (err) {
+      setSyncPill('作成エラー', '');
+      showToast('フォルダ作成エラー: ' + err.message);
+    }
   }
 
   async function createNewNote() {
