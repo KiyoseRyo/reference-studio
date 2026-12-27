@@ -1,5 +1,5 @@
 // =========================================================================
-// ReferenceStudio v4.4 - ベクター手書き & PDF 書き込みエンジン
+// ReferenceStudio v4.5 - ベクター手書き & PDF 書き込みエンジン
 // - PDF.js (表示・遅延HDダブルバッファ・テキスト選択層) + 2層 SVG ベクター
 // - One-Euro 2D + Centripetal Catmull-Rom 補間
 // - GoodNotes風 長押し図形スナップ（直線・平行スナップ・円/楕円・四角形・三角形）
@@ -270,20 +270,53 @@
     return out;
   }
 
-  function buildCapsuleSvgPathD(points, isHighlighter) {
-    const dense = tessellateStrokePoints(points, isHighlighter);
-    if (dense.length === 0) return '';
-    if (dense.length === 1) {
-      const p = dense[0];
+  function buildSmoothCubicPathD(rawPts, minGapSq = 0.64, maxHandleRatio = 0.33) {
+    if (!rawPts || rawPts.length === 0) return '';
+    if (rawPts.length === 1) {
+      const p = rawPts[0];
       return `M ${p.x.toFixed(2)} ${p.y.toFixed(2)} L ${(p.x + 0.01).toFixed(2)} ${p.y.toFixed(2)}`;
     }
-    const parts = new Array(dense.length);
-    parts[0] = `M ${dense[0].x.toFixed(2)} ${dense[0].y.toFixed(2)}`;
-    for (let i = 1; i < dense.length; i++) {
-      const p = dense[i];
-      parts[i] = `L ${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
+    const pts = [rawPts[0]];
+    for (let i = 1; i < rawPts.length; i++) {
+      const p = rawPts[i];
+      const prev = pts[pts.length - 1];
+      if (distSq(prev.x, prev.y, p.x, p.y) >= minGapSq) pts.push(p);
+    }
+    const lastRaw = rawPts[rawPts.length - 1];
+    if (pts.length === 1 || distSq(pts[pts.length - 1].x, pts[pts.length - 1].y, lastRaw.x, lastRaw.y) > 0.01) {
+      pts.push(lastRaw);
+    }
+    if (pts.length === 2) {
+      return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} L ${pts[1].x.toFixed(2)} ${pts[1].y.toFixed(2)}`;
+    }
+    const parts = [`M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p0 = i > 0 ? pts[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+      const p3 = i + 2 < pts.length ? pts[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+      const chord = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const maxH = chord * maxHandleRatio;
+
+      let t1x = (p2.x - p0.x) / 6;
+      let t1y = (p2.y - p0.y) / 6;
+      const l1 = Math.hypot(t1x, t1y);
+      if (l1 > maxH && l1 > 1e-6) { t1x *= maxH / l1; t1y *= maxH / l1; }
+
+      let t2x = (p3.x - p1.x) / 6;
+      let t2y = (p3.y - p1.y) / 6;
+      const l2 = Math.hypot(t2x, t2y);
+      if (l2 > maxH && l2 > 1e-6) { t2x *= maxH / l2; t2y *= maxH / l2; }
+
+      const c1x = p1.x + t1x, c1y = p1.y + t1y;
+      const c2x = p2.x - t2x, c2y = p2.y - t2y;
+      parts.push(`C ${c1x.toFixed(2)} ${c1y.toFixed(2)} ${c2x.toFixed(2)} ${c2y.toFixed(2)} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`);
     }
     return parts.join(' ');
+  }
+
+  function buildCapsuleSvgPathD(points, isHighlighter) {
+    return buildSmoothCubicPathD(points, isHighlighter ? 1.44 : 0.64, 0.33);
   }
 
   function buildPolylineSvgPathD(points, closed = false) {
@@ -315,40 +348,7 @@
 
   function buildCubicPdfPathD(rawPts) {
     if (!rawPts || rawPts.length < 2) return '';
-    const pts = [rawPts[0]];
-    for (let i = 1; i < rawPts.length; i++) {
-      const p = rawPts[i], prev = pts[pts.length - 1];
-      if (distSq(prev.x, prev.y, p.x, p.y) >= 0.09) pts.push(p);
-    }
-    const lastRaw = rawPts[rawPts.length - 1];
-    if (distSq(pts[pts.length - 1].x, pts[pts.length - 1].y, lastRaw.x, lastRaw.y) > 0.01) {
-      pts.push(lastRaw);
-    }
-    if (pts.length === 2) {
-      return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} L ${pts[1].x.toFixed(2)} ${pts[1].y.toFixed(2)}`;
-    }
-    const parts = [`M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p1 = pts[i];
-      const p2 = pts[i + 1];
-      const p0 = i > 0 ? pts[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
-      const p3 = i + 2 < pts.length ? pts[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
-      const chord = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-      const maxH = chord * 0.45;
-
-      let t1x = (p2.x - p0.x) / 6, t1y = (p2.y - p0.y) / 6;
-      const l1 = Math.hypot(t1x, t1y);
-      if (l1 > maxH && l1 > 1e-6) { t1x *= maxH / l1; t1y *= maxH / l1; }
-
-      let t2x = (p3.x - p1.x) / 6, t2y = (p3.y - p1.y) / 6;
-      const l2 = Math.hypot(t2x, t2y);
-      if (l2 > maxH && l2 > 1e-6) { t2x *= maxH / l2; t2y *= maxH / l2; }
-
-      const c1x = p1.x + t1x, c1y = p1.y + t1y;
-      const c2x = p2.x - t2x, c2y = p2.y - t2y;
-      parts.push(`C ${c1x.toFixed(2)} ${c1y.toFixed(2)} ${c2x.toFixed(2)} ${c2y.toFixed(2)} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`);
-    }
-    return parts.join(' ');
+    return buildSmoothCubicPathD(rawPts, 0.64, 0.33);
   }
 
   // ===== GoodNotes風 図形認識 & 平行線スナップ =====
@@ -695,6 +695,55 @@
       if (intersect) inside = !inside;
     }
     return inside;
+  }
+
+  function onSegment(ax, ay, bx, by, px, py) {
+    const eps = 1e-9;
+    return px >= Math.min(ax, bx) - eps && px <= Math.max(ax, bx) + eps &&
+           py >= Math.min(ay, by) - eps && py <= Math.max(ay, by) + eps;
+  }
+
+  function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    const orient = (px, py, qx, qy, rx, ry) => (qy - py) * (rx - qx) - (qx - px) * (ry - qy);
+    const o1 = orient(ax, ay, bx, by, cx, cy);
+    const o2 = orient(ax, ay, bx, by, dx, dy);
+    const o3 = orient(cx, cy, dx, dy, ax, ay);
+    const o4 = orient(cx, cy, dx, dy, bx, by);
+    const eps = 1e-9;
+    if (((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) &&
+        ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps))) return true;
+    if (Math.abs(o1) <= eps && onSegment(ax, ay, bx, by, cx, cy)) return true;
+    if (Math.abs(o2) <= eps && onSegment(ax, ay, bx, by, dx, dy)) return true;
+    if (Math.abs(o3) <= eps && onSegment(cx, cy, dx, dy, ax, ay)) return true;
+    if (Math.abs(o4) <= eps && onSegment(cx, cy, dx, dy, bx, by)) return true;
+    return false;
+  }
+
+  function strokeIntersectsLasso(pts, loopPts, loopBBox, closed = false) {
+    if (!pts || pts.length === 0 || !loopPts || loopPts.length < 3) return false;
+    if (pts.length === 1) return pointInPolygon(pts[0].x, pts[0].y, loopPts);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x >= loopBBox.minX && p.x <= loopBBox.maxX && p.y >= loopBBox.minY && p.y <= loopBBox.maxY) {
+        if (pointInPolygon(p.x, p.y, loopPts)) return true;
+      }
+    }
+    const segCount = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < segCount; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const aMinX = Math.min(a.x, b.x), aMaxX = Math.max(a.x, b.x);
+      const aMinY = Math.min(a.y, b.y), aMaxY = Math.max(a.y, b.y);
+      if (aMaxX < loopBBox.minX || aMinX > loopBBox.maxX || aMaxY < loopBBox.minY || aMinY > loopBBox.maxY) continue;
+      for (let j = 0, k = loopPts.length - 1; j < loopPts.length; k = j++) {
+        const c = loopPts[k];
+        const d = loopPts[j];
+        if (aMaxX < Math.min(c.x, d.x) || aMinX > Math.max(c.x, d.x) ||
+            aMaxY < Math.min(c.y, d.y) || aMinY > Math.max(c.y, d.y)) continue;
+        if (segmentsIntersect(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)) return true;
+      }
+    }
+    return false;
   }
 
   function cloneStroke(s) {
@@ -1911,7 +1960,7 @@
         if (!ad || ad.mode !== 'draw' || !ad.livePath) return;
         const st = ad.stroke;
         const isShape = st.shapeType === 'line' || st.shapeType === 'rect' || st.shapeType === 'ellipse' || st.shapeType === 'triangle';
-        const d = isShape ? buildStrokeSvgPathD(st) : buildPolylineSvgPathD(st.points, false);
+        const d = isShape ? buildStrokeSvgPathD(st) : buildCapsuleSvgPathD(st.points, st.tool === 'highlighter');
         ad.livePath.setAttribute('d', d);
         ad.livePath.setAttribute('stroke-linejoin', st.lineJoin || 'round');
       });
@@ -2254,7 +2303,8 @@
           const p = getCoords(ev, cachedRect);
           const fp = ad.filter.filter(p.x, p.y, p.tMs);
           const prev = arr[arr.length - 1];
-          if (!prev || distSq(prev.x, prev.y, fp.x, fp.y) >= 0.0625) {
+          const minMoveSq = ad.stroke.tool === 'highlighter' ? 1.0 : 0.36;
+          if (!prev || distSq(prev.x, prev.y, fp.x, fp.y) >= minMoveSq) {
             arr.push({ x: fp.x, y: fp.y });
           }
           ad.lastRaw = p;
@@ -2499,11 +2549,10 @@
         const sbb = s._bbox || computeBBox(pts);
         s._bbox = sbb;
         if (sbb.maxX < lbb.minX || sbb.minX > lbb.maxX || sbb.maxY < lbb.minY || sbb.minY > lbb.maxY) continue;
-        let insideCnt = 0;
-        for (let i = 0; i < pts.length; i++) {
-          if (pointInPolygon(pts[i].x, pts[i].y, loopPts)) insideCnt++;
-        }
-        if (insideCnt >= Math.max(1, Math.ceil(pts.length * 0.3))) {
+        const isClosed = Boolean(
+          s.closed || s.shapeType === 'rect' || s.shapeType === 'ellipse' || s.shapeType === 'triangle'
+        );
+        if (strokeIntersectsLasso(pts, loopPts, lbb, isClosed)) {
           selectedIds.add(s.id);
         }
       }
@@ -2585,7 +2634,8 @@
         fill: 'rgba(37, 99, 235, 0.06)',
         stroke: '#2563eb',
         'stroke-width': sw,
-        'stroke-dasharray': dash
+        'stroke-dasharray': dash,
+        'stroke-dashoffset': '0'
       }));
 
       const corners = [
@@ -2672,6 +2722,28 @@
       this.markDirty(true);
       this._notifyHistory();
       return true;
+    }
+
+    recolorLassoSelection(newColor) {
+      if (this.readOnly || !this.lassoState || !newColor) return 0;
+      const col = String(newColor).trim();
+      if (!col) return 0;
+      const { pageNum, selectedIds } = this.lassoState;
+      const list = this.strokesByPage.get(pageNum) || [];
+      const changes = [];
+      for (const s of list) {
+        if (!selectedIds.has(s.id)) continue;
+        if (String(s.color || '').toLowerCase() === col.toLowerCase()) continue;
+        changes.push({ id: s.id, from: s.color, to: col });
+        s.color = col;
+      }
+      if (changes.length === 0) return 0;
+      this._pushUndo({ type: 'recolor', pageNum, changes });
+      this.redrawInkPage(pageNum);
+      this._renderLassoOverlay();
+      this.markDirty(true);
+      this._notifyHistory();
+      return changes.length;
     }
 
     // ===== PDF テキスト選択ハイライト & コメント =====
@@ -2815,6 +2887,12 @@
         this.textHighlightsByPage.set(act.pageNum, list);
       } else if (act.type === 'replaceTextHighlights') {
         this.textHighlightsByPage.set(act.pageNum, JSON.parse(JSON.stringify(act.before)));
+      } else if (act.type === 'recolor') {
+        const map = new Map(act.changes.map(c => [c.id, c.from]));
+        const list = this.strokesByPage.get(act.pageNum) || [];
+        for (const s of list) {
+          if (map.has(s.id)) s.color = map.get(s.id);
+        }
       }
       this.redoStack.push(act);
       this.redrawInkPage(act.pageNum);
@@ -2839,6 +2917,12 @@
         this.textHighlightsByPage.set(act.pageNum, list);
       } else if (act.type === 'replaceTextHighlights') {
         this.textHighlightsByPage.set(act.pageNum, JSON.parse(JSON.stringify(act.after)));
+      } else if (act.type === 'recolor') {
+        const map = new Map(act.changes.map(c => [c.id, c.to]));
+        const list = this.strokesByPage.get(act.pageNum) || [];
+        for (const s of list) {
+          if (map.has(s.id)) s.color = map.get(s.id);
+        }
       }
       this.undoStack.push(act);
       if (this.undoStack.length > MAX_UNDO) {

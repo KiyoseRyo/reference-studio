@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v4.4</title>
+  <title>ReferenceStudio iPad v4.5</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -435,11 +435,37 @@
       position: absolute; left: 0; top: 0;
       z-index: 23; pointer-events: none; overflow: visible;
     }
-    @keyframes lasso-march {
-      to { stroke-dashoffset: -20; }
-    }
     .lasso-marching-path {
-      animation: lasso-march 0.65s linear infinite;
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+    .lasso-color-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding-right: 6px;
+      margin-right: 2px;
+      border-right: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .lasso-swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.8);
+      padding: 0;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+    .lasso-swatch:active { transform: scale(0.92); }
+    .lasso-color-picker {
+      width: 24px;
+      height: 24px;
+      border: none;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+      flex-shrink: 0;
     }
     .text-layer {
       position: absolute; left: 0; top: 0;
@@ -539,6 +565,7 @@
       box-shadow: 0 12px 30px rgba(15, 23, 42, 0.3);
       border: 1px solid rgba(255, 255, 255, 0.14);
       display: none; align-items: center; gap: 6px;
+      max-width: calc(100vw - 24px); overflow-x: auto;
       z-index: 1400;
       touch-action: none;
     }
@@ -666,7 +693,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.4</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.5</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -956,6 +983,7 @@
 
 <!-- ===== 投げ縄フローティング操作バー ===== -->
 <div class="floating-action-bar" id="lasso-action-bar" role="toolbar" aria-label="投げ縄操作">
+  <div class="lasso-color-group" id="lasso-color-group" aria-label="選択ストロークの色変更"></div>
   <button type="button" class="fab-btn" onclick="duplicateLasso()">複製</button>
   <button type="button" class="fab-btn danger" onclick="deleteLasso()">削除</button>
   <button type="button" class="fab-btn primary" onclick="clearLassoSelection()">完了</button>
@@ -975,9 +1003,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="./config.js"></script>
-<script src="./core.js?v=4.4"></script>
-<script src="./drive_sync.js?v=4.4"></script>
-<script src="./ink_engine.js?v=4.4"></script>
+<script src="./core.js?v=4.5"></script>
+<script src="./drive_sync.js?v=4.5"></script>
+<script src="./ink_engine.js?v=4.5"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
@@ -3011,7 +3039,10 @@
         },
         onLassoChange: (st) => {
           const bar = document.getElementById('lasso-action-bar');
-          if (bar) bar.classList.toggle('show', Boolean(st));
+          if (bar) {
+            if (st) renderLassoColorSwatches();
+            bar.classList.toggle('show', Boolean(st));
+          }
         },
         onGestureFeedback: (kind) => {
           showGestureHud(kind === 'undo' ? '↶ 元に戻す' : '↷ やり直す');
@@ -3271,6 +3302,30 @@
   function undoInk() { if (appState.mainEngine) appState.mainEngine.undo(); }
   function redoInk() { if (appState.mainEngine) appState.mainEngine.redo(); }
 
+  function renderLassoColorSwatches() {
+    const wrap = document.getElementById('lasso-color-group');
+    if (!wrap) return;
+    const rawPreset = (toolPrefs && toolPrefs.pen && Array.isArray(toolPrefs.pen.colors))
+      ? toolPrefs.pen.colors
+      : ['#111827', '#2563eb', '#dc2626', '#16a34a', '#7c3aed'];
+    const preset = rawPreset.filter(c => /^#[0-9a-fA-F]{3,8}$/.test(String(c || '')));
+    const list = preset.length ? preset : ['#111827', '#2563eb', '#dc2626', '#16a34a', '#7c3aed'];
+    const curIdx = (toolPrefs && toolPrefs.pen && Number.isInteger(toolPrefs.pen.colorIdx)) ? toolPrefs.pen.colorIdx : 0;
+    const candidate = list[curIdx] || list[0] || '#111827';
+    const pickerVal = /^#[0-9a-fA-F]{6}$/.test(candidate) ? candidate : '#111827';
+    wrap.innerHTML = list.map(col => (
+      `<button type="button" class="lasso-swatch" style="background:${col};" ` +
+      `onclick="recolorLasso('${col}')" title="色変更: ${col}" aria-label="色変更 ${col}"></button>`
+    )).join('') + (
+      `<input type="color" class="lasso-color-picker" value="${pickerVal}" ` +
+      `onchange="recolorLasso(this.value)" title="任意の色に変更" aria-label="任意の色に変更">`
+    );
+  }
+  function recolorLasso(color) {
+    if (!appState.mainEngine || !color) return;
+    const changed = appState.mainEngine.recolorLassoSelection(color);
+    if (changed > 0) showToast(`${changed}本の色を変更しました`);
+  }
   function duplicateLasso() {
     if (appState.mainEngine && appState.mainEngine.duplicateLassoSelection()) {
       showToast('選択した線を複製しました');
