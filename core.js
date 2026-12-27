@@ -1550,6 +1550,30 @@
     return moved;
   }
 
+  function deleteNoteMetaPath(notesMeta, relPath) {
+    if (!notesMeta || !notesMeta.notes) return false;
+    const norm = normalizeRelPath(relPath);
+    if (!norm || !Object.prototype.hasOwnProperty.call(notesMeta.notes, norm)) return false;
+    delete notesMeta.notes[norm];
+    return true;
+  }
+
+  function deleteNoteFolderMeta(notesMeta, folderSub, rootDir) {
+    if (!notesMeta || !notesMeta.notes) return 0;
+    const sub = normalizeRelPath(folderSub);
+    if (!sub) return 0;
+    const root = normalizeRelPath(rootDir || INK_ROOT_DIR);
+    const prefix = `${root}/${sub}/`;
+    let removed = 0;
+    for (const key of Object.keys(notesMeta.notes)) {
+      if (key.startsWith(prefix)) {
+        delete notesMeta.notes[key];
+        removed++;
+      }
+    }
+    return removed;
+  }
+
   function buildFolderTree(files, extraFolders, opts) {
     const options = (opts && typeof opts === 'object') ? opts : {};
     const rootDir = normalizeRelPath(options.rootDir || INK_ROOT_DIR);
@@ -1769,6 +1793,8 @@
     removeNoteReference,
     moveNoteMetaPath,
     renameNoteFolderMeta,
+    deleteNoteMetaPath,
+    deleteNoteFolderMeta,
     buildFolderTree,
     buildNoteFolderTree,
     buildImportedFolderTree,

@@ -1,5 +1,5 @@
 // =========================================================================
-// ReferenceStudio v4.0 - Google Drive API v3 同期モジュール (iPad / Web 版)
+// ReferenceStudio v4.3 - Google Drive API v3 同期モジュール (iPad / Web 版)
 // PC版と同じ 01_Original_PDFs/__reference.bib + my_library.bib + notes_meta.json 構成に対応
 // =========================================================================
 (function (global) {
@@ -143,10 +143,18 @@
         const token2 = await this.signIn(true);
         headers.Authorization = 'Bearer ' + token2;
         const resp2 = await fetch(url, Object.assign({}, options, { headers }));
-        if (!resp2.ok) throw new Error(`Drive API HTTP ${resp2.status}: ${await resp2.text()}`);
+        if (!resp2.ok) {
+          const err = new Error(`Drive API HTTP ${resp2.status}: ${await resp2.text()}`);
+          err.status = resp2.status;
+          throw err;
+        }
         return resp2;
       }
-      if (!resp.ok) throw new Error(`Drive API HTTP ${resp.status}: ${await resp.text()}`);
+      if (!resp.ok) {
+        const err = new Error(`Drive API HTTP ${resp.status}: ${await resp.text()}`);
+        err.status = resp.status;
+        throw err;
+      }
       return resp;
     },
 
@@ -294,6 +302,213 @@
       if (fileHits.length === 0) return '';
       this.fileIdCache.set(norm, fileHits[0].id);
       return fileHits[0].id;
+    },
+
+    async _findRootFolderIdNoCreate() {
+      if (this.rootFolderId) return this.rootFolderId;
+      const escaped = this.escapeQ(this.rootFolderName);
+      let rootHits = await this.listQuery(`'root' in parents and name='${escaped}' and mimeType='${FOLDER_MIME}' and trashed=false`);
+      if (rootHits.length === 0) {
+        rootHits = await this.listQuery(`name='${escaped}' and mimeType='${FOLDER_MIME}' and trashed=false`);
+      }
+      if (rootHits.length === 0) return '';
+      this.rootFolderId = rootHits[0].id;
+      this.folderIdCache.set('', this.rootFolderId);
+      return this.rootFolderId;
+    },
+
+    async findFolderIdByPathNoCreate(relFolderPath) {
+      const norm = String(relFolderPath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      const rootId = await this._findRootFolderIdNoCreate();
+      if (!rootId) return '';
+      if (!norm) return rootId;
+      if (this.folderIdCache.has(norm)) return this.folderIdCache.get(norm);
+      const parts = norm.split('/').filter(Boolean);
+      let parentId = rootId;
+      let acc = '';
+      for (const part of parts) {
+        acc = acc ? `${acc}/${part}` : part;
+        if (this.folderIdCache.has(acc)) {
+          parentId = this.folderIdCache.get(acc);
+          continue;
+        }
+        const q = `'${parentId}' in parents and name='${this.escapeQ(part)}' and mimeType='${FOLDER_MIME}' and trashed=false`;
+        const hits = await this.listQuery(q);
+        if (hits.length === 0) return '';
+        parentId = hits[0].id;
+        this.folderIdCache.set(acc, parentId);
+      }
+      return parentId;
+    },
+
+    async trashFileByPath(relPath, fileIdHint) {
+      const norm = String(relPath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!norm) throw new Error('削除対象パスが空です');
+      const triedIds = new Set();
+      let fileId = (fileIdHint && String(fileIdHint).trim()) || this.fileIdCache.get(norm) || '';
+      if (!fileId) fileId = await this.findFileIdByPathNoCreate(norm);
+      if (!fileId) {
+        this.fileIdCache.delete(norm);
+        return { trashed: true, alreadyGone: true, path: norm, fileId: '' };
+      }
+
+      const doPatch = async (id) => {
+        await this.apiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,name,trashed`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trashed: true })
+        });
+      };
+
+      try {
+        triedIds.add(fileId);
+        await doPatch(fileId);
+      } catch (err) {
+        if (err && err.status === 404) {
+          this.fileIdCache.delete(norm);
+          const freshId = await this.findFileIdByPathNoCreate(norm);
+          if (freshId && !triedIds.has(freshId)) {
+            try {
+              await doPatch(freshId);
+              this.fileIdCache.delete(norm);
+              return { trashed: true, alreadyGone: false, path: norm, fileId: freshId };
+            } catch (err2) {
+              if (err2 && err2.status === 404) {
+                this.fileIdCache.delete(norm);
+                return { trashed: true, alreadyGone: true, path: norm, fileId: '' };
+              }
+              throw err2;
+            }
+          }
+          return { trashed: true, alreadyGone: true, path: norm, fileId: '' };
+        }
+        throw err;
+      }
+
+      this.fileIdCache.delete(norm);
+      return { trashed: true, alreadyGone: false, path: norm, fileId };
+    },
+
+    async renameFolderByPath(oldFolderSub, newName, rootDir = '03_Handwritten_Notes') {
+      const cleanRoot = String(rootDir || '03_Handwritten_Notes').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '') || '03_Handwritten_Notes';
+      const cleanSub = String(oldFolderSub || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!cleanSub) throw new Error('ルートフォルダ自体は名前変更できません');
+
+      const cleanNewName = String(newName || '').trim();
+      if (!cleanNewName) throw new Error('新しいフォルダ名を入力してください');
+      if (cleanNewName === '.' || cleanNewName === '..') throw new Error('このフォルダ名は使用できません');
+      if (/[\\/:*?"<>|\x00-\x1f]/.test(cleanNewName)) {
+        throw new Error('フォルダ名に使えない文字（\\ / : * ? " < > | など）が含まれています');
+      }
+
+      const lastSlash = cleanSub.lastIndexOf('/');
+      const parentSub = lastSlash === -1 ? '' : cleanSub.slice(0, lastSlash);
+      const oldName = lastSlash === -1 ? cleanSub : cleanSub.slice(lastSlash + 1);
+      const oldRel = `${cleanRoot}/${cleanSub}`;
+      if (cleanNewName === oldName) {
+        return { oldSub: cleanSub, newSub: cleanSub, oldPath: oldRel, newPath: oldRel, unchanged: true };
+      }
+
+      const parentRel = parentSub ? `${cleanRoot}/${parentSub}` : cleanRoot;
+      const newSub = parentSub ? `${parentSub}/${cleanNewName}` : cleanNewName;
+      const newRel = `${cleanRoot}/${newSub}`;
+
+      const parentId = await this.findFolderIdByPathNoCreate(parentRel);
+      if (!parentId) throw new Error('親フォルダが見つかりません: ' + parentRel);
+      const folderId = await this.findFolderIdByPathNoCreate(oldRel);
+      if (!folderId) throw new Error('リネーム対象のフォルダが見つかりません: ' + oldRel);
+
+      const siblings = await this.listQuery(`'${parentId}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`);
+      const dup = siblings.find(it => it.id !== folderId && String(it.name || '').toLowerCase() === cleanNewName.toLowerCase());
+      if (dup) {
+        throw new Error(`同名のフォルダ「${dup.name}」が既に存在します`);
+      }
+
+      await this.apiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?supportsAllDrives=true&fields=id,name,parents`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: cleanNewName })
+      });
+
+      const oldPrefix = oldRel + '/';
+      const folderUpdates = [];
+      for (const [k, v] of this.folderIdCache.entries()) {
+        if (k === oldRel || k.startsWith(oldPrefix)) {
+          folderUpdates.push([k, newRel + k.slice(oldRel.length), v]);
+        }
+      }
+      for (const [oldK] of folderUpdates) this.folderIdCache.delete(oldK);
+      for (const [, newK, v] of folderUpdates) this.folderIdCache.set(newK, v);
+
+      const fileUpdates = [];
+      for (const [k, v] of this.fileIdCache.entries()) {
+        if (k.startsWith(oldPrefix)) {
+          fileUpdates.push([k, newRel + k.slice(oldRel.length), v]);
+        }
+      }
+      for (const [oldK] of fileUpdates) this.fileIdCache.delete(oldK);
+      for (const [, newK, v] of fileUpdates) this.fileIdCache.set(newK, v);
+
+      return { oldSub: cleanSub, newSub, oldPath: oldRel, newPath: newRel, folderId, unchanged: false };
+    },
+
+    async trashFolderByPath(folderSub, rootDir = '03_Handwritten_Notes') {
+      const cleanRoot = String(rootDir || '03_Handwritten_Notes').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '') || '03_Handwritten_Notes';
+      const cleanSub = String(folderSub || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!cleanSub) throw new Error('ルートフォルダ自体は削除できません');
+      const targetRel = `${cleanRoot}/${cleanSub}`;
+      const targetPrefix = targetRel + '/';
+
+      const purgeCaches = () => {
+        for (const k of Array.from(this.folderIdCache.keys())) {
+          if (k === targetRel || k.startsWith(targetPrefix)) this.folderIdCache.delete(k);
+        }
+        for (const k of Array.from(this.fileIdCache.keys())) {
+          if (k.startsWith(targetPrefix)) this.fileIdCache.delete(k);
+        }
+      };
+
+      const doPatch = async (id) => {
+        await this.apiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,name,trashed`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trashed: true })
+        });
+      };
+
+      let folderId = await this.findFolderIdByPathNoCreate(targetRel);
+      if (!folderId) {
+        purgeCaches();
+        return { trashed: true, alreadyGone: true, path: targetRel, folderId: '' };
+      }
+
+      try {
+        await doPatch(folderId);
+      } catch (err) {
+        if (err && err.status === 404) {
+          this.folderIdCache.delete(targetRel);
+          const freshId = await this.findFolderIdByPathNoCreate(targetRel);
+          if (freshId && freshId !== folderId) {
+            try {
+              await doPatch(freshId);
+              purgeCaches();
+              return { trashed: true, alreadyGone: false, path: targetRel, folderId: freshId };
+            } catch (err2) {
+              if (err2 && err2.status === 404) {
+                purgeCaches();
+                return { trashed: true, alreadyGone: true, path: targetRel, folderId: '' };
+              }
+              throw err2;
+            }
+          }
+          purgeCaches();
+          return { trashed: true, alreadyGone: true, path: targetRel, folderId: '' };
+        }
+        throw err;
+      }
+
+      purgeCaches();
+      return { trashed: true, alreadyGone: false, path: targetRel, folderId };
     },
 
     async uploadFileByPath(relPath, blobOrBytes, mimeType) {
