@@ -1,5 +1,5 @@
 /**
- * ReferenceStudio Core (core.js)
+ * ReferenceStudio Core v4.6 (core.js)
  * PC版 (pc.html) ・ iPad版 (ipad.html) 共通のデータ管理ロジック
  * - 2層 .bib パーサー＆シリアライザー（原本読取専用 + my_library.bib 自動管理）
  * - JabRef file フィールド解析＆正規化ファイルマッチング

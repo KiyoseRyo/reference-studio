@@ -1,5 +1,5 @@
 // =========================================================================
-// ReferenceStudio v4.3 - Google Drive API v3 同期モジュール (iPad / Web 版)
+// ReferenceStudio v4.6 - Google Drive API v3 同期モジュール (iPad / Web 版)
 // PC版と同じ 01_Original_PDFs/__reference.bib + my_library.bib + notes_meta.json 構成に対応
 // =========================================================================
 (function (global) {
@@ -239,10 +239,95 @@
       return await resp.arrayBuffer();
     },
 
-    async downloadArrayBufferByPath(relPath) {
-      const norm = String(relPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    async downloadTextByPath(relPath) {
+      const norm = String(relPath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!norm) return '';
       const cachedId = this.fileIdCache.get(norm);
-      if (cachedId) return await this.downloadArrayBufferById(cachedId);
+      if (cachedId) {
+        try {
+          return await this.downloadTextById(cachedId);
+        } catch (err) {
+          if (err && err.status === 404) {
+            this.fileIdCache.delete(norm);
+          } else {
+            throw err;
+          }
+        }
+      }
+      const fileId = await this.findFileIdByPathNoCreate(norm);
+      if (!fileId) return '';
+      return await this.downloadTextById(fileId);
+    },
+
+    async getFileMetaByPathNoCreate(relPath) {
+      const norm = String(relPath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!norm) return null;
+      const expectedName = norm.slice(norm.lastIndexOf('/') + 1);
+      const fetchMeta = async (id) => {
+        const resp = await this.apiFetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,name,mimeType,size,modifiedTime,trashed`
+        );
+        const meta = await resp.json();
+        if (!meta || meta.trashed || (expectedName && meta.name && meta.name !== expectedName)) {
+          return null;
+        }
+        return {
+          id: meta.id,
+          name: meta.name || expectedName,
+          mimeType: meta.mimeType || '',
+          size: Number(meta.size) || 0,
+          modifiedTime: meta.modifiedTime || '',
+          mtime: meta.modifiedTime ? (Date.parse(meta.modifiedTime) || 0) : 0
+        };
+      };
+
+      const cachedId = this.fileIdCache.get(norm);
+      if (cachedId) {
+        try {
+          const m = await fetchMeta(cachedId);
+          if (m) return m;
+          this.fileIdCache.delete(norm);
+        } catch (err) {
+          if (err && err.status === 404) {
+            this.fileIdCache.delete(norm);
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      const fileId = await this.findFileIdByPathNoCreate(norm);
+      if (!fileId) return null;
+      try {
+        const m = await fetchMeta(fileId);
+        if (!m) {
+          this.fileIdCache.delete(norm);
+          return null;
+        }
+        return m;
+      } catch (err) {
+        if (err && err.status === 404) {
+          this.fileIdCache.delete(norm);
+          return null;
+        }
+        throw err;
+      }
+    },
+
+    async downloadArrayBufferByPath(relPath) {
+      const norm = String(relPath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+      const cachedId = this.fileIdCache.get(norm);
+      if (cachedId) {
+        try {
+          return await this.downloadArrayBufferById(cachedId);
+        } catch (err) {
+          if (err && err.status === 404) {
+            this.fileIdCache.delete(norm);
+          } else {
+            throw err;
+          }
+        }
+      }
       const fileId = await this.findFileIdByPath(norm);
       if (!fileId) throw new Error('ファイルが見つかりません: ' + norm);
       return await this.downloadArrayBufferById(fileId);
@@ -522,14 +607,22 @@
       if (!existingId) existingId = await this.findFileIdByPath(norm);
 
       if (existingId) {
-        const resp = await this.apiFetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingId)}?uploadType=media&fields=id,name,modifiedTime,size`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': mimeType || blob.type || 'application/octet-stream' },
-          body: blob
-        });
-        const updated = await resp.json();
-        this.fileIdCache.set(norm, updated.id);
-        return updated;
+        try {
+          const resp = await this.apiFetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingId)}?uploadType=media&supportsAllDrives=true&fields=id,name,modifiedTime,size`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': mimeType || blob.type || 'application/octet-stream' },
+            body: blob
+          });
+          const updated = await resp.json();
+          this.fileIdCache.set(norm, updated.id);
+          return updated;
+        } catch (err) {
+          if (err && err.status === 404) {
+            this.fileIdCache.delete(norm);
+          } else {
+            throw err;
+          }
+        }
       }
 
       const parentId = await this.ensureFolderPath(dir);

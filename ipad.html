@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v4.5</title>
+  <title>ReferenceStudio iPad v4.6</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -682,6 +682,16 @@
       font-size: 13px; font-weight: 600; z-index: 2000; display: none; max-width: 90vw;
     }
     .toast.show { display: block; }
+    .offline-sec {
+      border-top: 1px solid var(--border); padding-top: 10px;
+      display: flex; flex-direction: column; gap: 8px; font-size: 12px;
+    }
+    .offline-stats-box {
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 9px;
+      padding: 8px 10px; color: var(--text); line-height: 1.55;
+      font-variant-numeric: tabular-nums;
+    }
+    .pill-red { background: #fef2f2; color: #b91c1c; }
     .empty-banner { text-align: center; color: var(--muted); padding: 48px 20px; width: 100%; }
 
     @media (max-width: 820px) {
@@ -693,7 +703,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.5</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.6</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -878,6 +888,21 @@
     <label style="font-size:12px; font-weight:700;">原本 BibTeX ファイル名（01_Original_PDFs 内）
       <input type="text" class="text-input" id="cfg-master-bib" style="width:100%; margin-top:4px;" value="__reference.bib">
     </label>
+    <div class="offline-sec">
+      <div style="font-weight:700; display:flex; align-items:center; justify-content:space-between;">
+        <span>📦 オフライン・キャッシュ管理 (v4.6)</span>
+        <span class="pill pill-gray" id="offline-net-pill">確認中</span>
+      </div>
+      <div class="offline-stats-box" id="offline-stats-summary">読み込み中...</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        <button type="button" class="btn btn-sm" onclick="flushOfflineQueueManual()">↻ 未送信を今すぐ送信</button>
+        <button type="button" class="btn btn-sm" onclick="requestOfflinePersistence()">🔒 ストレージ保護要求</button>
+        <button type="button" class="btn btn-sm btn-danger" onclick="clearOfflineCacheOnly()">キャッシュのみ消去</button>
+      </div>
+      <div style="font-size:11px; color:var(--muted); line-height:1.4;">
+        競合保護: 編集開始時の Drive 更新時刻（<code>baseMtime</code>）を記録し、別端末で先に更新されていた場合は上書きせず <code>_conflict_iPad_YYYYMMDD_HHMMSS.pdf</code> として退避保存します。
+      </div>
+    </div>
     <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
       <button class="btn" onclick="signOutDrive()">ログアウト</button>
       <button class="btn" onclick="closeModal('modal-settings')">閉じる</button>
@@ -1003,12 +1028,14 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="./config.js"></script>
-<script src="./core.js?v=4.5"></script>
-<script src="./drive_sync.js?v=4.5"></script>
-<script src="./ink_engine.js?v=4.5"></script>
+<script src="./core.js?v=4.6"></script>
+<script src="./drive_sync.js?v=4.6"></script>
+<script src="./offline_store.js?v=4.6"></script>
+<script src="./ink_engine.js?v=4.6"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
+  const Store = window.OfflineStore || null;
   window.PDFJS_CDN_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
   window.PDFJS_CDN_FALLBACK_BASE = 'https://unpkg.com/pdfjs-dist@3.11.174';
   if (window.pdfjsLib) {
@@ -1482,6 +1509,7 @@
       document.getElementById('cfg-client-id').value = DriveSync.clientId || '';
       document.getElementById('cfg-root-name').value = DriveSync.rootFolderName || 'ReferenceStudio';
       document.getElementById('cfg-master-bib').value = DriveSync.masterBibName || '__reference.bib';
+      renderOfflineStatsPanel();
     } else if (id === 'modal-open-tabs') {
       const searchEl = document.getElementById('open-tabs-search');
       if (searchEl) searchEl.value = '';
@@ -1535,7 +1563,289 @@
     showToast('Google アカウントからログアウトしました');
   }
 
+  const offlineCachedSet = new Set();
+  const offlineQueuedSet = new Set();
+
+  function isNetworkOnline() {
+    return !(typeof navigator !== 'undefined' && navigator.onLine === false);
+  }
+
+  function isTransientNetworkError(err) {
+    if (!isNetworkOnline()) return true;
+    const msg = String((err && err.message) || err || '').toLowerCase();
+    const status = err && Number(err.status);
+    if (status && status >= 500) return true;
+    if (err && err.name === 'TypeError') return true;
+    return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed') || msg.includes('timeout');
+  }
+
+  function parseMtimeSafe(v) {
+    if (Store && typeof Store.parseMtimeMs === 'function') return Store.parseMtimeMs(v);
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.floor(v);
+    const parsed = Date.parse(String(v || ''));
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+  }
+
+  function findKnownMtime(relPath) {
+    const norm = Core.normalizeRelPath(relPath);
+    if (!norm) return 0;
+    for (const f of (appState.allInkFiles || [])) {
+      if (Core.normalizeRelPath(f.relPath) === norm && f.mtime) return parseMtimeSafe(f.mtime);
+    }
+    for (const f of (appState.allImportedFiles || [])) {
+      if (Core.normalizeRelPath(f.relPath) === norm && f.mtime) return parseMtimeSafe(f.mtime);
+    }
+    for (const p of (appState.papers || [])) {
+      if (p.files && p.files.annot && Core.normalizeRelPath(p.files.annot) === norm) {
+        if (p.annotMtime) return parseMtimeSafe(p.annotMtime);
+      }
+    }
+    return 0;
+  }
+
+  async function refreshOfflineStateSets() {
+    if (!Store) return;
+    try {
+      const [cKeys, qKeys] = await Promise.all([Store.getCachedKeys(), Store.getQueueKeys()]);
+      offlineCachedSet.clear();
+      offlineQueuedSet.clear();
+      for (const k of cKeys) offlineCachedSet.add(Core.normalizeRelPath(k));
+      for (const k of qKeys) offlineQueuedSet.add(Core.normalizeRelPath(k));
+    } catch (_) {}
+  }
+
+  async function restoreOfflineSnapshot() {
+    if (!Store) return false;
+    try {
+      const snap = await Store.loadAppSnapshot();
+      await refreshOfflineStateSets();
+      if (!snap) return false;
+      if (Array.isArray(snap.papers)) {
+        appState.papers = snap.papers;
+        appState.paperMap = new Map(appState.papers.map(p => [p.key, p]));
+      }
+      if (Array.isArray(snap.allInkFiles)) appState.allInkFiles = snap.allInkFiles;
+      if (Array.isArray(snap.inkFolders)) appState.inkFolders = snap.inkFolders;
+      if (Array.isArray(snap.allImportedFiles)) appState.allImportedFiles = snap.allImportedFiles;
+      if (Array.isArray(snap.importedFolders)) appState.importedFolders = snap.importedFolders;
+      if (snap.notesMeta) appState.notesMeta = Core.parseNotesMeta(snap.notesMeta);
+      if (snap.masterBibRel) appState.masterBibRel = snap.masterBibRel;
+      for (const f of (appState.allInkFiles || [])) {
+        f.offlinePending = offlineQueuedSet.has(Core.normalizeRelPath(f.relPath));
+      }
+      for (const f of (appState.allImportedFiles || [])) {
+        f.offlinePending = offlineQueuedSet.has(Core.normalizeRelPath(f.relPath));
+      }
+      const qCnt = offlineQueuedSet.size;
+      const baseTxt = isNetworkOnline() ? 'キャッシュ表示' : 'オフライン';
+      setSyncPill(qCnt > 0 ? `${baseTxt} (未送信 ${qCnt})` : baseTxt, qCnt > 0 ? 'warn' : '');
+      renderNotesShelf();
+      renderPapersList();
+      refreshRefPaperPicker();
+      renderStudioTabs();
+      return true;
+    } catch (err) {
+      console.warn('restoreOfflineSnapshot failed:', err);
+      return false;
+    }
+  }
+
+  async function persistOfflineSnapshot() {
+    if (!Store) return;
+    try { await Store.saveAppSnapshot(appState); } catch (_) {}
+  }
+
+  function showConflictSummaryAlert(conflicts) {
+    if (!Array.isArray(conflicts) || conflicts.length === 0) return;
+    const lines = [
+      `⚠️ 競合を検出したため、別端末の更新を上書きせず退避保存しました（${conflicts.length}件）:`
+    ];
+    for (const c of conflicts.slice(0, 6)) {
+      lines.push(`・元: ${c.originalPath}`);
+      lines.push(`  退避先: ${c.savedPath}`);
+    }
+    if (conflicts.length > 6) lines.push(`...他 ${conflicts.length - 6} 件`);
+    lines.push('元の最新版は同期後に開けます。必要に応じて退避ファイルと比較してください。');
+    try { alert(lines.join('\n')); } catch (_) {}
+  }
+
+  async function renderOfflineStatsPanel() {
+    const netPill = document.getElementById('offline-net-pill');
+    const sumEl = document.getElementById('offline-stats-summary');
+    if (netPill) {
+      const online = isNetworkOnline();
+      netPill.textContent = online ? 'オンライン' : 'オフライン';
+      netPill.className = 'pill ' + (online ? 'pill-emerald' : 'pill-amber');
+    }
+    if (!sumEl) return;
+    if (!Store) {
+      sumEl.textContent = 'OfflineStore が読み込まれていません';
+      return;
+    }
+    try {
+      const stats = await Store.getCacheStats();
+      const est = await Store.getStorageEstimate();
+      const estStr = est && est.quota
+        ? `${formatFileSize(est.usage || 0) || '0 B'} / ${formatFileSize(est.quota) || ''}`
+        : '取得不可';
+      sumEl.innerHTML = [
+        `キャッシュ済みPDF: <strong>${stats.fileCount} 件</strong>（${esc(formatFileSize(stats.totalBytes) || '0 B')}）`,
+        `未送信PDFキュー: <strong style="color:${stats.queueCount > 0 ? '#b45309' : 'inherit'};">${stats.queueCount} 件</strong>（${esc(formatFileSize(stats.queueBytes) || '0 B')}）`,
+        `未送信メタ / フォルダ: <strong>${stats.pendingMetaCount} 件 / ${stats.pendingFolderCount} 件</strong>`,
+        `ブラウザ使用容量: ${esc(estStr)}`
+      ].join('<br>');
+    } catch (err) {
+      sumEl.textContent = '統計取得エラー: ' + err.message;
+    }
+  }
+
+  async function flushOfflineQueueIfReady(silent) {
+    if (!Store || !isNetworkOnline() || !DriveSync.isSignedIn()) return null;
+    try {
+      const stats = await Store.getCacheStats();
+      if (stats.queueCount === 0 && stats.pendingMetaCount === 0 && stats.pendingFolderCount === 0) {
+        return null;
+      }
+      if (!silent) setSyncPill('未送信キュー送信中...', 'warn');
+      const res = await Store.flushQueue(appState, DriveSync, Core, { metaRelPath: 'notes_meta.json' });
+      await refreshOfflineStateSets();
+      renderNotesShelf();
+      renderOfflineStatsPanel();
+      if (res.conflicts && res.conflicts.length > 0) {
+        setSyncPill(`競合退避 ${res.conflicts.length}件`, 'warn');
+        showConflictSummaryAlert(res.conflicts);
+      } else if (res.failed && res.failed.length > 0) {
+        setSyncPill(`一部未送信 (${res.remaining})`, 'warn');
+        if (!silent) showToast(`送信完了 ${res.uploaded}件 / 失敗 ${res.failed.length}件`);
+      } else if (res.uploaded > 0 || res.metaMerged || res.foldersCreated > 0) {
+        setSyncPill('同期済', 'ok');
+        showToast(`未送信データを送信しました（PDF ${res.uploaded}件${res.metaMerged ? '・メタ更新' : ''}${res.foldersCreated ? `・フォルダ${res.foldersCreated}件` : ''}）`);
+      }
+      return res;
+    } catch (err) {
+      console.error('flushOfflineQueueIfReady failed:', err);
+      if (!silent) showToast('未送信データ送信エラー: ' + err.message);
+      return null;
+    }
+  }
+
+  async function flushOfflineQueueManual() {
+    if (!Store) return;
+    if (!isNetworkOnline()) {
+      showToast('現在オフラインです。接続後に再試行してください');
+      return;
+    }
+    try {
+      if (!DriveSync.isSignedIn()) {
+        if (!DriveSync.clientId) { showToast('先に Google Client ID を設定してください'); return; }
+        await DriveSync.signIn(true);
+      }
+      const res = await flushOfflineQueueIfReady(false);
+      if (!res) showToast('未送信データはありません');
+    } catch (err) {
+      showToast('送信エラー: ' + err.message);
+    }
+  }
+
+  async function requestOfflinePersistence() {
+    if (!Store) return;
+    const ok = await Store.requestPersistence();
+    showToast(ok ? 'オフラインキャッシュの永続保護が有効になりました' : 'ブラウザにより自動管理されます（または未対応）');
+    renderOfflineStatsPanel();
+  }
+
+  async function clearOfflineCacheOnly() {
+    if (!Store) return;
+    if (!confirm('オフライン閲覧用の PDF キャッシュを削除しますか？\n（未送信キューと Google Drive 上のファイルは削除されません）')) return;
+    try {
+      await Store.clearCachedFiles();
+      await refreshOfflineStateSets();
+      renderNotesShelf();
+      renderOfflineStatsPanel();
+      showToast('オフライン PDF キャッシュを消去しました');
+    } catch (err) {
+      showToast('消去エラー: ' + err.message);
+    }
+  }
+
+  async function downloadPdfWithCache(relPath, opts = {}) {
+    const norm = Core.normalizeRelPath(relPath);
+    if (!norm) throw new Error('ファイルパスが空です');
+    const allowQueue = opts.allowQueue !== false;
+
+    if (Store && allowQueue) {
+      try {
+        const qItem = await Store.getQueueItem(norm);
+        if (qItem && qItem.bytes) {
+          return {
+            bytes: qItem.bytes.slice(0),
+            fromCache: true,
+            fromQueue: true,
+            baseMtime: parseMtimeSafe(qItem.baseMtime)
+          };
+        }
+      } catch (_) {}
+    }
+
+    if (isNetworkOnline() && DriveSync.isSignedIn()) {
+      try {
+        const buf = await DriveSync.downloadArrayBufferByPath(norm);
+        let remoteMtime = 0;
+        if (typeof DriveSync.getFileMetaByPathNoCreate === 'function') {
+          try {
+            const meta = await DriveSync.getFileMetaByPathNoCreate(norm);
+            if (meta && meta.mtime) remoteMtime = parseMtimeSafe(meta.mtime);
+          } catch (_) {}
+        }
+        if (!remoteMtime) remoteMtime = parseMtimeSafe(opts.hintMtime) || findKnownMtime(norm);
+        if (Store) {
+          try {
+            await Store.putPdf(norm, buf, {
+              mimeType: 'application/pdf',
+              baseMtime: remoteMtime,
+              source: 'cache'
+            });
+            offlineCachedSet.add(norm);
+          } catch (_) {}
+        }
+        return { bytes: buf, fromCache: false, fromQueue: false, baseMtime: remoteMtime };
+      } catch (err) {
+        if (Store) {
+          const cached = await Store.getPdf(norm);
+          if (cached && cached.bytes) {
+            return {
+              bytes: cached.bytes.slice(0),
+              fromCache: true,
+              fromQueue: false,
+              baseMtime: parseMtimeSafe(cached.baseMtime)
+            };
+          }
+        }
+        throw err;
+      }
+    }
+
+    if (Store) {
+      const cached = await Store.getPdf(norm);
+      if (cached && cached.bytes) {
+        return {
+          bytes: cached.bytes.slice(0),
+          fromCache: true,
+          fromQueue: false,
+          baseMtime: parseMtimeSafe(cached.baseMtime)
+        };
+      }
+    }
+    throw new Error('オフラインのため、未キャッシュの PDF は開けません');
+  }
+
   async function syncDriveVault() {
+    if (!isNetworkOnline()) {
+      const ok = await restoreOfflineSnapshot();
+      setSyncPill('オフライン', 'warn');
+      showToast(ok ? 'オフラインのため保存済みキャッシュを表示しています' : 'オフラインのため同期できません');
+      return;
+    }
     if (!DriveSync.clientId) {
       openModal('modal-settings');
       showToast('最初に Google Client ID を設定してください');
@@ -1545,6 +1855,18 @@
       setSyncPill('認証中...', 'warn');
       if (!DriveSync.isSignedIn()) {
         await DriveSync.signIn(true);
+      }
+
+      let flushRes = null;
+      if (Store) {
+        if ((appState.allInkFiles || []).length === 0 && (appState.allImportedFiles || []).length === 0) {
+          await restoreOfflineSnapshot();
+        }
+        const preStats = await Store.getCacheStats();
+        if (preStats.queueCount > 0 || preStats.pendingMetaCount > 0 || preStats.pendingFolderCount > 0) {
+          setSyncPill('未送信データ送信中...', 'warn');
+          flushRes = await Store.flushQueue(appState, DriveSync, Core, { metaRelPath: 'notes_meta.json' });
+        }
       }
 
       setSyncPill('同期中...', 'warn');
@@ -1563,23 +1885,79 @@
       appState.papers = merged.papers || [];
       appState.paperMap = new Map(appState.papers.map(p => [p.key, p]));
 
-      setSyncPill(`同期済 (${appState.papers.length}文献 / ${appState.allInkFiles.length}ノート / ${appState.allImportedFiles.length}PDF)`, 'ok');
+      await refreshOfflineStateSets();
+      for (const f of (appState.allInkFiles || [])) {
+        f.offlinePending = offlineQueuedSet.has(Core.normalizeRelPath(f.relPath));
+      }
+      for (const f of (appState.allImportedFiles || [])) {
+        f.offlinePending = offlineQueuedSet.has(Core.normalizeRelPath(f.relPath));
+      }
+      await persistOfflineSnapshot();
+
+      const remainQ = offlineQueuedSet.size;
+      const syncStatusTxt = remainQ > 0
+        ? `同期済 (未送信 ${remainQ})`
+        : `同期済 (${appState.papers.length}文献 / ${appState.allInkFiles.length}ノート / ${appState.allImportedFiles.length}PDF)`;
+      setSyncPill(syncStatusTxt, remainQ > 0 ? 'warn' : 'ok');
       renderNotesShelf();
       renderPapersList();
       refreshRefPaperPicker();
       if (appState.activeDoc) renderStudioRefDrawer();
       renderStudioTabs();
-      showToast(`Google Drive と同期しました（${appState.papers.length} 文献・${appState.allInkFiles.length} ノート・${appState.allImportedFiles.length} PDF）`);
+
+      const extraParts = [];
+      if (flushRes) {
+        if (flushRes.uploaded > 0) extraParts.push(`送信 ${flushRes.uploaded}件`);
+        if (flushRes.conflictCount > 0) extraParts.push(`競合退避 ${flushRes.conflictCount}件`);
+        if (flushRes.failed && flushRes.failed.length > 0) extraParts.push(`失敗 ${flushRes.failed.length}件`);
+      }
+      const extraMsg = extraParts.length ? ` / ${extraParts.join('・')}` : '';
+      showToast(`Google Drive と同期しました（${appState.papers.length} 文献・${appState.allInkFiles.length} ノート・${appState.allImportedFiles.length} PDF${extraMsg}）`);
+      if (flushRes && flushRes.conflicts && flushRes.conflicts.length > 0) {
+        showConflictSummaryAlert(flushRes.conflicts);
+      }
     } catch (err) {
       console.error(err);
-      setSyncPill('同期エラー', '');
-      showToast('同期エラー: ' + err.message);
+      if (isTransientNetworkError(err) && Store) {
+        const ok = await restoreOfflineSnapshot();
+        setSyncPill('オフライン', 'warn');
+        showToast(ok ? '通信エラーのためキャッシュを表示しています: ' + err.message : '同期エラー: ' + err.message);
+      } else {
+        setSyncPill('同期エラー', '');
+        showToast('同期エラー: ' + err.message);
+      }
     }
   }
 
-  async function saveNotesMetaToDrive() {
+  async function saveNotesMetaToDrive(opts = {}) {
+    const dirtyPaths = Array.isArray(opts.dirtyPaths) ? opts.dirtyPaths : [];
+    const deletedPaths = Array.isArray(opts.deletedPaths) ? opts.deletedPaths : [];
     const text = Core.serializeNotesMeta(appState.notesMeta);
-    await DriveSync.uploadFileByPath('notes_meta.json', text, 'application/json; charset=utf-8');
+
+    const queueMetaChange = async () => {
+      if (!Store) return;
+      for (const p of dirtyPaths) await Store.markMetaDirtyPath(p);
+      for (const p of deletedPaths) await Store.markMetaDeletedPath(p);
+      await persistOfflineSnapshot();
+    };
+
+    if (!isNetworkOnline() || !DriveSync.isSignedIn()) {
+      await queueMetaChange();
+      if (!opts.silent) showToast('オフラインのためメタデータをローカル保存しました（次回同期時に反映）');
+      return { queued: true };
+    }
+    try {
+      await DriveSync.uploadFileByPath('notes_meta.json', text, 'application/json; charset=utf-8');
+      await persistOfflineSnapshot();
+      return { queued: false };
+    } catch (err) {
+      if (isTransientNetworkError(err) && Store) {
+        await queueMetaChange();
+        if (!opts.silent) showToast('通信不安定のためメタデータをローカル保存しました（次回同期時に反映）');
+        return { queued: true };
+      }
+      throw err;
+    }
   }
 
   const shelfBusyKeys = new Set();
@@ -1796,6 +2174,14 @@
     try {
       setSyncPill('削除中...', 'warn');
       const res = await DriveSync.trashFileByPath(fileObj.relPath, fileObj.id || '');
+      if (Store) {
+        try {
+          await Store.deletePdf(fileObj.relPath);
+          await Store.removeQueueItem(fileObj.relPath);
+          offlineCachedSet.delete(normRel);
+          offlineQueuedSet.delete(normRel);
+        } catch (_) {}
+      }
 
       if (isImp) {
         appState.allImportedFiles = (appState.allImportedFiles || []).filter(f => Core.normalizeRelPath(f.relPath) !== normRel);
@@ -1813,12 +2199,13 @@
       const metaRemoved = Core.deleteNoteMetaPath(appState.notesMeta, fileObj.relPath);
       if (metaRemoved) {
         try {
-          await saveNotesMetaToDrive();
+          await saveNotesMetaToDrive({ deletedPaths: [fileObj.relPath], silent: true });
         } catch (err) {
           metaSaveErr = err;
           console.error(err);
         }
       }
+      await persistOfflineSnapshot();
 
       await forceCloseStudioTabs(t => t.type === (isImp ? 'imported' : 'note') && Core.normalizeRelPath(t.relPath) === normRel);
       if (isImp) {
@@ -1986,15 +2373,29 @@
         }
 
         let metaSaveErr = null;
+        if (Store) {
+          try {
+            await Store.movePdfByPrefix(oldRootPrefix, newRootPrefix);
+            for (const [oldRel, nextRel] of renameMap.entries()) {
+              await Store.moveQueueItem(oldRel, nextRel);
+            }
+            await refreshOfflineStateSets();
+          } catch (_) {}
+        }
         const movedMeta = Core.renameNoteFolderMeta(appState.notesMeta, cleanSub, res.newSub, rootDir);
         if (movedMeta > 0) {
           try {
-            await saveNotesMetaToDrive();
+            await saveNotesMetaToDrive({
+              dirtyPaths: Array.from(renameMap.values()),
+              deletedPaths: Array.from(renameMap.keys()),
+              silent: true
+            });
           } catch (err) {
             metaSaveErr = err;
             console.error(err);
           }
         }
+        await persistOfflineSnapshot();
 
         renderPapersList();
         renderStudioTabs();
@@ -2065,6 +2466,13 @@
     try {
       setSyncPill('フォルダ削除中...', 'warn');
       const res = await DriveSync.trashFolderByPath(cleanSub, rootDir);
+      if (Store) {
+        try {
+          await Store.deletePdfByPrefix(oldRootPrefix);
+          await Store.deleteQueueByPrefix(oldRootPrefix);
+          await refreshOfflineStateSets();
+        } catch (_) {}
+      }
 
       const keepFolder = (f) => {
         const n = Core.normalizeRelPath(f);
@@ -2090,12 +2498,16 @@
       const removedMeta = Core.deleteNoteFolderMeta(appState.notesMeta, cleanSub, rootDir);
       if (removedMeta > 0) {
         try {
-          await saveNotesMetaToDrive();
+          await saveNotesMetaToDrive({
+            deletedPaths: affectedFiles.map(f => f.relPath),
+            silent: true
+          });
         } catch (err) {
           metaSaveErr = err;
           console.error(err);
         }
       }
+      await persistOfflineSnapshot();
 
       await forceCloseStudioTabs(t => t.type === tabType && t.relPath && Core.normalizeRelPath(t.relPath).startsWith(oldRootPrefix));
       if (isImp) {
@@ -2349,6 +2761,13 @@
         ? `openImportedPdfInStudio(${jsAttr(f.relPath)})`
         : `openNoteInStudio(${jsAttr(f.relPath)})`;
       const sizeStr = formatFileSize(f.size);
+      const normRelKey = Core.normalizeRelPath(f.relPath);
+      const isPending = Boolean(f.offlinePending || offlineQueuedSet.has(normRelKey));
+      const isCached = offlineCachedSet.has(normRelKey);
+      const isConflictFile = /_conflict_iPad_\d{8}_\d{6}(?:_\d+)?\.pdf$/i.test(f.name || '');
+      const statusPill = isPending
+        ? '<span class="pill pill-amber">未送信</span>'
+        : (isConflictFile ? '<span class="pill pill-red">競合退避</span>' : (isCached ? '<span class="pill pill-gray">オフライン可</span>' : ''));
       const disAttr = busy ? 'disabled' : '';
       return `
         <div class="note-card ${isImp ? 'is-imported' : ''} ${busy ? 'is-busy' : ''}" onclick="${openCall}">
@@ -2358,6 +2777,7 @@
           </div>
           <div style="font-size:11px; color:var(--muted); word-break:break-all;">${esc(f.name)}</div>
           <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:2px;">
+            ${statusPill}
             ${(m.refs || []).slice(0, 3).map(r => `<span class="pill pill-blue">📄 ${esc(r.key)}</span>`).join('')}
             ${(m.tags || []).slice(0, 3).map(t => `<span class="pill pill-gray">#${esc(t)}</span>`).join('')}
           </div>
@@ -2593,7 +3013,14 @@
         }
 
         const buf = await file.arrayBuffer();
-        await DriveSync.uploadFileByPath(targetRel, buf, 'application/pdf');
+        const uploadedImp = await DriveSync.uploadFileByPath(targetRel, buf, 'application/pdf');
+        const uploadedImpMtime = parseMtimeSafe(uploadedImp && uploadedImp.modifiedTime) || Date.now();
+        if (Store) {
+          try {
+            await Store.putPdf(targetRel, buf, { mimeType: 'application/pdf', baseMtime: uploadedImpMtime, source: 'cache' });
+            offlineCachedSet.add(Core.normalizeRelPath(targetRel));
+          } catch (_) {}
+        }
         reservedPaths.add(Core.normalizeRelPath(targetRel));
 
         const displayTitle = (isSingle && customTitle) ? customTitle : targetName.replace(/\.pdf$/i, '');
@@ -2611,7 +3038,7 @@
         if (refKey) Core.addNoteReference(appState.notesMeta, targetRel, refKey, '', '');
 
         const existingIdx = appState.allImportedFiles.findIndex(f => f.relPath === targetRel);
-        const rec = { name: targetName, relPath: targetRel, folder, size: buf.byteLength, mtime: Date.now() };
+        const rec = { name: targetName, relPath: targetRel, folder, size: buf.byteLength, mtime: uploadedImpMtime, offlinePending: false };
         if (existingIdx >= 0) appState.allImportedFiles[existingIdx] = rec;
         else appState.allImportedFiles.unshift(rec);
 
@@ -2645,46 +3072,34 @@
     }
   }
 
-  async function promptNewFolder(targetRoot) {
+  async function promptNewFolder(rootKind) {
     if (!DriveSync.isSignedIn()) { showToast('先に Google Drive に同期してください'); return; }
-    const rootKind = targetRoot || (appState.shelfFolderRoot === 'imported' || appState.shelfScope === 'imported' ? 'imported' : 'ink');
-    const rootDir = rootKind === 'imported' ? (appState.importedRootDir || Core.IMPORTED_ROOT_DIR) : Core.INK_ROOT_DIR;
-    const label = rootKind === 'imported' ? '取り込みPDF' : '手書きノート';
-
-    const trimmedBase = (appState.shelfFolderRoot === rootKind && appState.shelfFolder && appState.shelfFolder !== '__ROOT__')
-      ? Core.normalizeRelPath(appState.shelfFolder)
-      : '';
-    const promptBase = trimmedBase ? `${rootDir}/${trimmedBase}/` : `${rootDir}/`;
-    const name = prompt(`作成する${label}フォルダ名（${promptBase} 配下、例: 講義/流体力学。先頭に / でルート直下）:`);
+    const targetKind = (rootKind === 'imported' || rootKind === 'ink')
+      ? rootKind
+      : ((appState.shelfKind === 'imported' || appState.shelfFolderRoot === 'imported') ? 'imported' : 'ink');
+    const rootDir = targetKind === 'imported'
+      ? (appState.importedRootDir || Core.IMPORTED_ROOT_DIR || '05_Imported_PDFs')
+      : '03_Handwritten_Notes';
+    const label = targetKind === 'imported' ? '取り込みPDF' : '手書きノート';
+    const name = prompt(`${label}用フォルダを作成（${rootDir}/ 配下・例: 講義/流体力学）:`);
     if (!name || !name.trim()) return;
-
-    const rawTrimmed = name.trim();
-    const startedAtRoot = /^[\\＼￥／/]/.test(rawTrimmed);
-    const inputClean = rawTrimmed
-      .replace(/[\\＼￥／]/g, '/')
-      .replace(/\/+/g, '/')
-      .replace(/^\/+|\/+$/g, '');
-    if (!inputClean) return;
-
-    const clean = (!startedAtRoot && trimmedBase) ? `${trimmedBase}/${inputClean}` : inputClean;
-
+    const clean = name.trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean) return;
     try {
       setSyncPill('フォルダ作成中...', 'warn');
       await DriveSync.ensureFolderPath(`${rootDir}/${clean}`);
-      const list = rootKind === 'imported' ? appState.importedFolders : appState.inkFolders;
+      const list = targetKind === 'imported' ? appState.importedFolders : appState.inkFolders;
+      const segs = clean.split('/').filter(Boolean);
       let acc = '';
-      for (const part of clean.split('/').filter(Boolean)) {
-        acc = acc ? `${acc}/${part}` : part;
+      for (const seg of segs) {
+        acc = acc ? `${acc}/${seg}` : seg;
         if (!list.includes(acc)) list.push(acc);
       }
       list.sort((a, b) => a.localeCompare(b, 'ja'));
       renderNotesShelf();
       setSyncPill('同期済', 'ok');
-      showToast(`フォルダ「${clean}」を作成しました`);
-    } catch (err) {
-      setSyncPill('作成エラー', '');
-      showToast('フォルダ作成エラー: ' + err.message);
-    }
+      showToast(`${label}フォルダ「${clean}」を作成しました`);
+    } catch (err) { showToast('フォルダ作成エラー: ' + err.message); }
   }
 
   async function createNewNote() {
@@ -2702,12 +3117,20 @@
       setSyncPill('ノート作成中...', 'warn');
       ensureEngines();
       const pdfBytes = await appState.mainEngine.createBlankPdf(tpl, 1);
-      await DriveSync.uploadFileByPath(relPath, pdfBytes, 'application/pdf');
+      const uploadedNote = await DriveSync.uploadFileByPath(relPath, pdfBytes, 'application/pdf');
+      const uploadedNoteMtime = parseMtimeSafe(uploadedNote && uploadedNote.modifiedTime) || Date.now();
+      if (Store) {
+        try {
+          await Store.putPdf(relPath, pdfBytes, { mimeType: 'application/pdf', baseMtime: uploadedNoteMtime, source: 'cache' });
+          offlineCachedSet.add(Core.normalizeRelPath(relPath));
+        } catch (_) {}
+      }
       Core.upsertNoteMeta(appState.notesMeta, relPath, { title: rawTitle, template: tpl });
       if (refKey) Core.addNoteReference(appState.notesMeta, relPath, refKey, '', '');
-      await saveNotesMetaToDrive();
+      await saveNotesMetaToDrive({ dirtyPaths: [relPath] });
 
-      appState.allInkFiles.unshift({ name: fname, relPath, folder, size: pdfBytes.byteLength, mtime: Date.now() });
+      appState.allInkFiles.unshift({ name: fname, relPath, folder, size: pdfBytes.byteLength, mtime: uploadedNoteMtime, offlinePending: false });
+      await persistOfflineSnapshot();
       setSyncPill('同期済', 'ok');
       await openNoteInStudio(relPath, refKey);
     } catch (err) {
@@ -3087,13 +3510,14 @@
     const title = meta.title || relPath.split('/').pop();
     try {
       setSyncPill('PDF読込中...', 'warn');
-      const buf = await DriveSync.downloadArrayBufferByPath(relPath);
+      const loaded = await downloadPdfWithCache(relPath, { hintMtime: findKnownMtime(relPath) });
+      const buf = loaded.bytes;
       if (reqId !== openRequestSeq) return false;
 
       const prevTab = getActiveTab();
       if (prevTab && prevTab.key !== tabKey) prevTab.dirty = false;
 
-      appState.activeDoc = { type: 'note', relPath, template: meta.template || 'grid', title };
+      appState.activeDoc = { type: 'note', relPath, template: meta.template || 'grid', title, baseMtime: loaded.baseMtime || 0 };
       upsertOpenTab({
         key: tabKey,
         type: 'note',
@@ -3108,7 +3532,7 @@
       document.getElementById('btn-add-page').style.display = '';
       await appState.mainEngine.loadPdfBytes(buf, false);
       if (reqId !== openRequestSeq) return false;
-      setSyncPill('読込完了', 'ok');
+      setSyncPill(loaded.fromQueue ? '未送信版を表示' : (loaded.fromCache ? 'キャッシュ読込' : '読込完了'), loaded.fromQueue ? 'warn' : 'ok');
       renderStudioRefDrawer();
       const firstRef = autoRefPaperKey || (meta.refs[0] && meta.refs[0].key) || '';
       if (firstRef) document.getElementById('ref-paper-picker').value = firstRef;
@@ -3137,13 +3561,14 @@
     const title = meta.title || relPath.split('/').pop().replace(/\.pdf$/i, '');
     try {
       setSyncPill('PDF読込中...', 'warn');
-      const buf = await DriveSync.downloadArrayBufferByPath(relPath);
+      const loaded = await downloadPdfWithCache(relPath, { hintMtime: findKnownMtime(relPath) });
+      const buf = loaded.bytes;
       if (reqId !== openRequestSeq) return false;
 
       const prevTab = getActiveTab();
       if (prevTab && prevTab.key !== tabKey) prevTab.dirty = false;
 
-      appState.activeDoc = { type: 'imported', relPath, template: meta.template || 'blank', title };
+      appState.activeDoc = { type: 'imported', relPath, template: meta.template || 'blank', title, baseMtime: loaded.baseMtime || 0 };
       upsertOpenTab({
         key: tabKey,
         type: 'imported',
@@ -3158,7 +3583,7 @@
       document.getElementById('btn-add-page').style.display = '';
       await appState.mainEngine.loadPdfBytes(buf, false, { hasExternalCleanBase: false });
       if (reqId !== openRequestSeq) return false;
-      setSyncPill('読込完了', 'ok');
+      setSyncPill(loaded.fromQueue ? '未送信版を表示' : (loaded.fromCache ? 'キャッシュ読込' : '読込完了'), loaded.fromQueue ? 'warn' : 'ok');
       renderStudioRefDrawer();
       const firstRef = autoRefPaperKey || (meta.refs[0] && meta.refs[0].key) || '';
       if (firstRef) document.getElementById('ref-paper-picker').value = firstRef;
@@ -3188,13 +3613,17 @@
     const saveRel = p.exists.annot ? p.files.annot : `02_Annotated_PDFs/${p.key}_annotated.pdf`;
     try {
       setSyncPill('論文PDF読込中...', 'warn');
-      const buf = await DriveSync.downloadArrayBufferByPath(srcRel);
+      const hasAnnotQueue = Store ? Boolean(await Store.getQueueItem(saveRel)) : false;
+      const loadTargetRel = hasAnnotQueue ? saveRel : srcRel;
+      const loaded = await downloadPdfWithCache(loadTargetRel, { hintMtime: loadTargetRel === saveRel ? findKnownMtime(saveRel) : 0 });
+      const buf = loaded.bytes;
       if (reqId !== openRequestSeq) return false;
 
       const prevTab = getActiveTab();
       if (prevTab && prevTab.key !== tabKey) prevTab.dirty = false;
 
-      appState.activeDoc = { type: 'annot', relPath: saveRel, paperKey: p.key, title: p.title || p.key };
+      const annotBaseMtime = (p.exists.annot || hasAnnotQueue) ? (loaded.baseMtime || 0) : 0;
+      appState.activeDoc = { type: 'annot', relPath: saveRel, paperKey: p.key, title: p.title || p.key, baseMtime: annotBaseMtime };
       upsertOpenTab({
         key: tabKey,
         type: 'annot',
@@ -3209,11 +3638,11 @@
       await appState.mainEngine.loadPdfBytes(buf, false, {
         hasExternalCleanBase: Boolean(p.exists.orig),
         getFallbackCleanPdfBytes: p.exists.orig
-          ? async () => await DriveSync.downloadArrayBufferByPath(p.files.orig)
+          ? async () => (await downloadPdfWithCache(p.files.orig, { allowQueue: false })).bytes
           : null
       });
       if (reqId !== openRequestSeq) return false;
-      setSyncPill('読込完了', 'ok');
+      setSyncPill(loaded.fromQueue ? '未送信版を表示' : (loaded.fromCache ? 'キャッシュ読込' : '読込完了'), loaded.fromQueue ? 'warn' : 'ok');
       renderStudioRefDrawer();
       return true;
     } catch (err) {
@@ -3237,12 +3666,20 @@
       try {
         setSyncPill('専用ノート生成中...', 'warn');
         const pdfBytes = await appState.mainEngine.createBlankPdf('grid', 1);
-        await DriveSync.uploadFileByPath(relPath, pdfBytes, 'application/pdf');
+        const uploadedDed = await DriveSync.uploadFileByPath(relPath, pdfBytes, 'application/pdf');
+        const uploadedDedMtime = parseMtimeSafe(uploadedDed && uploadedDed.modifiedTime) || Date.now();
+        if (Store) {
+          try {
+            await Store.putPdf(relPath, pdfBytes, { mimeType: 'application/pdf', baseMtime: uploadedDedMtime, source: 'cache' });
+            offlineCachedSet.add(Core.normalizeRelPath(relPath));
+          } catch (_) {}
+        }
         Core.upsertNoteMeta(appState.notesMeta, relPath, { title: `${p.key} 論文ノート`, template: 'grid' });
         Core.addNoteReference(appState.notesMeta, relPath, p.key, '', '');
-        await saveNotesMetaToDrive();
-        appState.allInkFiles.unshift({ name: relPath.split('/').pop(), relPath, folder: '_Papers', size: pdfBytes.byteLength, mtime: Date.now() });
+        await saveNotesMetaToDrive({ dirtyPaths: [relPath] });
+        appState.allInkFiles.unshift({ name: relPath.split('/').pop(), relPath, folder: '_Papers', size: pdfBytes.byteLength, mtime: uploadedDedMtime, offlinePending: false });
         p.exists.ink = true; p.files.ink = relPath;
+        await persistOfflineSnapshot();
       } catch (err) { showToast('専用ノート作成エラー: ' + err.message); return; }
     }
     const opened = await openNoteInStudio(relPath, p.key, alreadyConfirmed ? { skipDirtyConfirm: true } : {});
@@ -3257,25 +3694,128 @@
 
   async function saveStudioPdf() {
     if (!appState.activeDoc || !appState.mainEngine) return;
+    const doc = appState.activeDoc;
+    const relPath = doc.relPath;
+    const normRel = Core.normalizeRelPath(relPath);
+    let pdfBytes = null;
     try {
-      setSyncPill('Driveへ保存中...', 'warn');
-      const pdfBytes = await appState.mainEngine.exportFlattenedPdfBytes();
-      await DriveSync.uploadFileByPath(appState.activeDoc.relPath, pdfBytes, 'application/pdf');
-      if (appState.activeDoc.type === 'annot' && appState.activeDoc.paperKey) {
-        const p = appState.paperMap.get(appState.activeDoc.paperKey);
-        if (p) { p.exists.annot = true; p.files.annot = appState.activeDoc.relPath; }
-      } else if (appState.activeDoc.type === 'imported') {
-        const item = appState.allImportedFiles.find(f => f.relPath === appState.activeDoc.relPath);
-        if (item) { item.size = pdfBytes.byteLength; item.mtime = Date.now(); }
-      } else if (appState.activeDoc.type === 'note') {
-        const item = appState.allInkFiles.find(f => f.relPath === appState.activeDoc.relPath);
-        if (item) { item.size = pdfBytes.byteLength; item.mtime = Date.now(); }
+      setSyncPill('保存処理中...', 'warn');
+      pdfBytes = await appState.mainEngine.exportFlattenedPdfBytes();
+      let baseMtime = parseMtimeSafe(doc.baseMtime);
+      if (!baseMtime && Store) {
+        try {
+          const qItem = await Store.getQueueItem(relPath);
+          if (qItem && qItem.baseMtime) baseMtime = parseMtimeSafe(qItem.baseMtime);
+          if (!baseMtime) baseMtime = await Store.getBaseMtime(relPath);
+        } catch (_) {}
       }
+      if (!baseMtime) baseMtime = findKnownMtime(relPath);
+
+      const queueOffline = async (reasonMsg) => {
+        if (!Store) throw new Error(reasonMsg || 'OfflineStore が利用できません');
+        await Store.putPdf(relPath, pdfBytes, {
+          mimeType: 'application/pdf',
+          baseMtime,
+          source: 'local-edit'
+        });
+        await Store.enqueueUpload(relPath, pdfBytes, 'application/pdf', { baseMtime });
+        offlineCachedSet.add(normRel);
+        offlineQueuedSet.add(normRel);
+        if (doc.type === 'annot' && doc.paperKey) {
+          const p = appState.paperMap.get(doc.paperKey);
+          if (p) { p.exists.annot = true; p.files.annot = relPath; }
+        } else if (doc.type === 'imported') {
+          const item = appState.allImportedFiles.find(f => Core.normalizeRelPath(f.relPath) === normRel);
+          if (item) { item.size = pdfBytes.byteLength; item.offlinePending = true; }
+        } else if (doc.type === 'note') {
+          const item = appState.allInkFiles.find(f => Core.normalizeRelPath(f.relPath) === normRel);
+          if (item) { item.size = pdfBytes.byteLength; item.offlinePending = true; }
+        }
+        await persistOfflineSnapshot();
+        appState.mainEngine.markDirty(false);
+        renderNotesShelf();
+        setSyncPill('オフライン保存 (未送信)', 'warn');
+        showToast(reasonMsg || 'オフライン保存しました（次回同期時に自動送信）');
+      };
+
+      if (!isNetworkOnline() || !DriveSync.isSignedIn()) {
+        await queueOffline(!isNetworkOnline()
+          ? 'オフラインのためローカルに保存しました（オンライン復帰時に送信）'
+          : 'Google Drive 未接続のためローカルに保存しました（同期時に送信）');
+        return;
+      }
+
+      setSyncPill('Driveへ保存中...', 'warn');
+      let result;
+      if (Store && typeof Store.uploadPdfWithConflictCheck === 'function') {
+        result = await Store.uploadPdfWithConflictCheck(DriveSync, relPath, pdfBytes, 'application/pdf', { baseMtime });
+        await Store.removeQueueItem(relPath);
+        offlineQueuedSet.delete(normRel);
+      } else {
+        const up = await DriveSync.uploadFileByPath(relPath, pdfBytes, 'application/pdf');
+        const m = parseMtimeSafe(up && up.modifiedTime) || Date.now();
+        result = { conflict: false, originalPath: relPath, savedPath: relPath, baseMtime: m, savedMtime: m, size: pdfBytes.byteLength, uploadResult: up };
+      }
+
+      if (result.conflict) {
+        if (Store && typeof Store.registerConflictFileInAppState === 'function') {
+          Store.registerConflictFileInAppState(appState, result.savedPath, result.size, result.savedMtime);
+        }
+        offlineCachedSet.add(Core.normalizeRelPath(result.savedPath));
+        const markOrigClean = (arr) => {
+          const item = (arr || []).find(f => Core.normalizeRelPath(f.relPath) === normRel);
+          if (item) {
+            item.offlinePending = false;
+            if (result.remoteMtime) item.mtime = result.remoteMtime;
+          }
+        };
+        if (doc.type === 'imported') markOrigClean(appState.allImportedFiles);
+        else if (doc.type === 'note') markOrigClean(appState.allInkFiles);
+        await persistOfflineSnapshot();
+        appState.mainEngine.markDirty(false);
+        renderNotesShelf();
+        refreshRefPaperPicker();
+        setSyncPill('競合退避済', 'warn');
+        showToast('別端末の更新を検出したため退避保存しました: ' + result.savedPath);
+        showConflictSummaryAlert([result]);
+        return;
+      }
+
+      const nextMtime = parseMtimeSafe(result.savedMtime) || Date.now();
+      doc.baseMtime = nextMtime;
+      offlineCachedSet.add(normRel);
+      if (doc.type === 'annot' && doc.paperKey) {
+        const p = appState.paperMap.get(doc.paperKey);
+        if (p) { p.exists.annot = true; p.files.annot = relPath; p.annotMtime = nextMtime; }
+      } else if (doc.type === 'imported') {
+        const item = appState.allImportedFiles.find(f => Core.normalizeRelPath(f.relPath) === normRel);
+        if (item) { item.size = pdfBytes.byteLength; item.mtime = nextMtime; item.offlinePending = false; }
+      } else if (doc.type === 'note') {
+        const item = appState.allInkFiles.find(f => Core.normalizeRelPath(f.relPath) === normRel);
+        if (item) { item.size = pdfBytes.byteLength; item.mtime = nextMtime; item.offlinePending = false; }
+      }
+      await persistOfflineSnapshot();
       appState.mainEngine.markDirty(false);
+      renderNotesShelf();
       setSyncPill('Drive保存完了', 'ok');
-      showToast('Google Drive に保存しました: ' + appState.activeDoc.relPath);
+      showToast('Google Drive に保存しました: ' + relPath);
     } catch (err) {
       console.error(err);
+      if (pdfBytes && Store && isTransientNetworkError(err)) {
+        try {
+          let baseMtime = parseMtimeSafe(doc.baseMtime) || findKnownMtime(relPath);
+          await Store.putPdf(relPath, pdfBytes, { mimeType: 'application/pdf', baseMtime, source: 'local-edit' });
+          await Store.enqueueUpload(relPath, pdfBytes, 'application/pdf', { baseMtime });
+          offlineCachedSet.add(normRel);
+          offlineQueuedSet.add(normRel);
+          await persistOfflineSnapshot();
+          appState.mainEngine.markDirty(false);
+          renderNotesShelf();
+          setSyncPill('オフライン保存 (未送信)', 'warn');
+          showToast('通信エラーのためローカルに退避保存しました（次回同期時に送信）');
+          return;
+        } catch (_) {}
+      }
       setSyncPill('保存エラー', '');
       showToast('保存エラー: ' + err.message);
     }
@@ -3438,8 +3978,8 @@
       const title = m.title || rel.split('/').pop().replace(/\.pdf$/i, '');
       document.getElementById('ref-pane-title').textContent = '📑 ' + title.slice(0, 26);
       try {
-        const buf = await DriveSync.downloadArrayBufferByPath(rel);
-        await appState.refEngine.loadPdfBytes(buf, false);
+        const loaded = await downloadPdfWithCache(rel, { hintMtime: findKnownMtime(rel) });
+        await appState.refEngine.loadPdfBytes(loaded.bytes, false);
       } catch (err) { showToast('参照PDF読込エラー: ' + err.message); }
       return;
     }
@@ -3449,8 +3989,8 @@
     if (!rel) { showToast('この論文には PDF が登録されていません'); return; }
     document.getElementById('ref-pane-title').textContent = '📄 ' + p.key;
     try {
-      const buf = await DriveSync.downloadArrayBufferByPath(rel);
-      await appState.refEngine.loadPdfBytes(buf, false);
+      const loaded = await downloadPdfWithCache(rel, { allowQueue: false });
+      await appState.refEngine.loadPdfBytes(loaded.bytes, false);
     } catch (err) { showToast('参照PDF読込エラー: ' + err.message); }
   }
 
@@ -3542,7 +4082,7 @@
     if (appState.activeDoc.type === 'imported') patch.kind = 'imported';
     Core.upsertNoteMeta(appState.notesMeta, rel, patch);
     renderStudioRefDrawer();
-    await saveNotesMetaToDrive();
+    await saveNotesMetaToDrive({ dirtyPaths: [rel] });
   }
 
   async function addStudioTag() {
@@ -3556,7 +4096,7 @@
     if (appState.activeDoc.type === 'imported') patch.kind = 'imported';
     Core.upsertNoteMeta(appState.notesMeta, rel, patch);
     renderStudioRefDrawer();
-    await saveNotesMetaToDrive();
+    await saveNotesMetaToDrive({ dirtyPaths: [rel] });
   }
 
   async function removeStudioTag(tag) {
@@ -3567,7 +4107,7 @@
     if (appState.activeDoc.type === 'imported') patch.kind = 'imported';
     Core.upsertNoteMeta(appState.notesMeta, rel, patch);
     renderStudioRefDrawer();
-    await saveNotesMetaToDrive();
+    await saveNotesMetaToDrive({ dirtyPaths: [rel] });
   }
 
   async function moveStudioNote() {
@@ -3591,8 +4131,15 @@
       setSyncPill(isImp ? 'PDF移動中...' : 'ノート移動中...', 'warn');
       const res = await DriveSync.moveFileByPath(oldRel, dstSub, '', rootDir);
       if (res.newPath && res.newPath !== oldRel) {
+        if (Store) {
+          try {
+            await Store.movePdf(oldRel, res.newPath);
+            await Store.moveQueueItem(oldRel, res.newPath);
+            await refreshOfflineStateSets();
+          } catch (_) {}
+        }
         Core.moveNoteMetaPath(appState.notesMeta, oldRel, res.newPath);
-        await saveNotesMetaToDrive();
+        await saveNotesMetaToDrive({ dirtyPaths: [res.newPath], deletedPaths: [oldRel], silent: true });
         appState.activeDoc.relPath = res.newPath;
         const tabPrefix = isImp ? 'doc:' : 'note:';
         const tab = appState.openTabs.find(t => t.key === tabPrefix + oldRel);
@@ -3636,7 +4183,7 @@
     }
     Core.addNoteReference(appState.notesMeta, appState.activeDoc.relPath, key, pg, nt);
     renderStudioRefDrawer();
-    await saveNotesMetaToDrive();
+    await saveNotesMetaToDrive({ dirtyPaths: [appState.activeDoc.relPath] });
     showToast('参考文献を紐づけました');
   }
 
@@ -3644,7 +4191,7 @@
     if (!isMetaEditableDoc(appState.activeDoc)) return;
     Core.removeNoteReference(appState.notesMeta, appState.activeDoc.relPath, paperKey);
     renderStudioRefDrawer();
-    await saveNotesMetaToDrive();
+    await saveNotesMetaToDrive({ dirtyPaths: [appState.activeDoc.relPath] });
     showToast('参考文献の紐づけを解除しました');
   }
 
@@ -3655,12 +4202,41 @@
     }
   });
 
-  window.addEventListener('DOMContentLoaded', () => {
+  window.addEventListener('online', () => {
+    renderOfflineStatsPanel();
+    showToast('オンラインに復帰しました');
+    if (DriveSync.isSignedIn()) {
+      flushOfflineQueueIfReady(true);
+    } else {
+      setSyncPill('オンライン (未接続)', '');
+    }
+  });
+
+  window.addEventListener('offline', () => {
+    renderOfflineStatsPanel();
+    setSyncPill(offlineQueuedSet.size > 0 ? `オフライン (未送信 ${offlineQueuedSet.size})` : 'オフライン', 'warn');
+    showToast('オフラインモードに切り替わりました');
+  });
+
+  window.addEventListener('DOMContentLoaded', async () => {
     bindGlobalZoomGuard();
     renderNotesShelf();
     renderToolOptionsUI();
     syncJpFontButtonUI();
     renderStudioTabs();
+    if (Store) {
+      try {
+        await Store.openDB();
+        await restoreOfflineSnapshot();
+      } catch (err) {
+        console.warn('OfflineStore init failed:', err);
+      }
+    }
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch((err) => {
+        console.warn('SW registration failed:', err);
+      });
+    }
   });
 </script>
 </body>
