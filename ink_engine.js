@@ -1,5 +1,6 @@
 // =========================================================================
-// ReferenceStudio v4.6 - ベクター手書き & PDF 書き込みエンジン
+// ReferenceStudio v4.7 - ベクター手書き & PDF 書き込みエンジン
+// - Google Scholar PDF Reader風 インライン引用文献プレビュー（Apple Pencil完全透過）
 // - PDF.js (表示・遅延HDダブルバッファ・テキスト選択層) + 2層 SVG ベクター
 // - One-Euro 2D + Centripetal Catmull-Rom 補間
 // - GoodNotes風 長押し図形スナップ（直線・平行スナップ・円/楕円・四角形・三角形）
@@ -803,6 +804,879 @@
     return false;
   }
 
+
+  // =========================================================================
+  // インライン引用文献パーサー (Google Scholar PDF Reader 風)
+  // - 番号形式 ([1], [2, 3], [1-4]) / 著者年形式 ((Vaswani et al., 2017)) 両対応
+  // - 2カラム論文の段組み順序・ぶら下げインデント・DOI/arXiv 抽出対応
+  // - 文字オフセット補間で正確な破線アンダーライン矩形を算出
+  // =========================================================================
+  const CitationParser = (function () {
+    const MAX_SCAN_PAGES = 80;
+    const REF_HEADING_EN_RE = /^(?:\d+(?:\.\d+)*\.?\s*)?(?:references|bibliography|works\s+cited|literature\s+cited|cited\s+literature|reference\s+list)\s*:?$/i;
+    const REF_HEADING_JA_RE = /^(?:\d+(?:\.\d+)*[\.．、]?\s*)?(?:参考文献|引用文献|参照文献)\s*[:：]?$/;
+    const STOP_HEADING_RE = /^(?:[A-Z]\.|\d+(?:\.\d+)*\.?)?\s*(?:appendix|appendices|supplementary(?:\s+(?:information|materials?|data))?|acknowledg(?:e)?ments?\s+and|supporting\s+information|付録|補足資料)\b/i;
+
+    const DOI_RE = /\b(10\.\d{4,9}\/[-._;()\/:A-Za-z0-9]+)\b/;
+    const ARXIV_RE = /\barXiv\s*[:\s]\s*((?:\d{4}\.\d{4,5}|[a-z\-]+\/\d{7})(?:v\d+)?)/i;
+    const YEAR_PAREN_RE = /\(((?:19|20)\d{2})([a-z])?\)/;
+    const YEAR_ANY_RE = /\b((?:19|20)\d{2})([a-z])?\b/;
+
+    const NUM_ENTRY_BRACKET_RE = /^\[(\d{1,3})\]\s*(.*)$/;
+    const NUM_ENTRY_DOT_RE = /^(\d{1,3})[\.)]\s+(.*)$/;
+    const NUM_ONLY_BRACKET_RE = /^\[(\d{1,3})\]$/;
+
+    const NUM_CITE_RE = /\[(\s*\d{1,3}(?:\s*(?:[-–—−,;\s])\s*\d{1,3})*\s*)\]/g;
+    const PAREN_GROUP_RE = /\(([^()]{3,200})\)/g;
+    const NARRATIVE_CITE_RE = /([A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]{1,28})(?:\s+et\s+al\.?|\s+(?:and|&)\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]{1,28})?\s*\(((?:19|20)\d{2}[a-z]?(?:\s*[,;]\s*(?:19|20)\d{2}[a-z]?)*)\)/g;
+
+    const INVALID_AUTHOR_WORDS = new Set([
+      'figure', 'fig', 'table', 'tab', 'section', 'sec', 'equation', 'eq', 'eqs',
+      'chapter', 'appendix', 'theorem', 'lemma', 'proposition', 'definition',
+      'algorithm', 'step', 'case', 'model', 'see', 'e.g', 'i.e', 'cf', 'in', 'on',
+      'at', 'by', 'for', 'from', 'with', 'about', 'into', 'over', 'after', 'before',
+      'since', 'during', 'between', 'under', 'until', 'while', 'when', 'where',
+      'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+      'september', 'october', 'november', 'december', 'copyright', 'version', 'doi',
+      'http', 'https', 'arxiv', 'page', 'pages', 'vol', 'no', 'pp'
+    ]);
+
+    function stripDiacritics(s) {
+      try {
+        return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      } catch (_) {
+        return String(s || '');
+      }
+    }
+
+    function normalizeAuthorToken(s) {
+      return stripDiacritics(s).toLowerCase().replace(/[^a-z0-9\u3040-\u9fff]/g, '');
+    }
+
+    function cleanDoi(doi) {
+      if (!doi) return '';
+      return String(doi).replace(/[.,;:\)\]>\s]+$/, '');
+    }
+
+    function isRefHeading(text) {
+      const t = String(text || '').trim();
+      if (!t || t.length > 64) return false;
+      return REF_HEADING_EN_RE.test(t) || REF_HEADING_JA_RE.test(t);
+    }
+
+    function isStopHeading(line) {
+      const t = String(line.text || '').trim();
+      if (!t || t.length > 56) return false;
+      if (isRefHeading(t)) return false;
+      // Only treat short heading-like lines as section stops
+      if (t.endsWith('.') && t.length > 22) return false;
+      return STOP_HEADING_RE.test(t) && !/\b(?:19|20)\d{2}\b/.test(t);
+    }
+
+    function extractPageLines(pageNum, textContent, baseVp) {
+      const rawItems = (textContent && Array.isArray(textContent.items)) ? textContent.items : [];
+      const Util = global.pdfjsLib && global.pdfjsLib.Util;
+      const pageW = baseVp.width;
+      const pageH = baseVp.height;
+      const glyphs = [];
+
+      for (let i = 0; i < rawItems.length; i++) {
+        const it = rawItems[i];
+        if (!it || typeof it.str !== 'string') continue;
+        const str = it.str;
+        if (!str.trim()) continue;
+        const tr = it.transform;
+        if (!Array.isArray(tr) || tr.length < 6) continue;
+
+        let x, baseY, fontH, width;
+        if (Util && typeof Util.transform === 'function') {
+          const tx = Util.transform(baseVp.transform, tr);
+          fontH = Math.hypot(tx[2], tx[3]) || Math.abs(it.height) || 9.5;
+          x = tx[4];
+          baseY = tx[5];
+          const scX = Math.hypot(tx[0], tx[1]) || 1;
+          const origSc = Math.hypot(tr[0], tr[1]) || 1;
+          width = Math.abs(Number(it.width) || 0) * (scX / origSc);
+        } else {
+          fontH = Math.abs(it.height) || Math.hypot(tr[2], tr[3]) || 9.5;
+          x = tr[4];
+          baseY = pageH - tr[5];
+          width = Math.abs(Number(it.width) || 0);
+        }
+        if (!(width > 0)) {
+          width = str.length * fontH * 0.48;
+        }
+        if (!Number.isFinite(x) || !Number.isFinite(baseY) || !Number.isFinite(fontH)) continue;
+        const top = baseY - fontH * 0.86;
+        const h = Math.max(4, fontH * 1.08);
+        glyphs.push({
+          str,
+          x,
+          y: top,
+          w: width,
+          h,
+          baselineY: baseY,
+          fontSize: fontH,
+          hasEOL: Boolean(it.hasEOL)
+        });
+      }
+
+      if (glyphs.length === 0) return [];
+
+      // Group glyphs by baseline Y (tolerance proportional to font size)
+      glyphs.sort((a, b) => (a.baselineY - b.baselineY) || (a.x - b.x));
+      const yRows = [];
+      for (const g of glyphs) {
+        let row = yRows.length > 0 ? yRows[yRows.length - 1] : null;
+        const tol = row ? Math.max(2.6, Math.min(row.avgH, g.fontSize) * 0.42) : 0;
+        if (!row || Math.abs(g.baselineY - row.baselineY) > tol) {
+          row = { baselineY: g.baselineY, avgH: g.fontSize, glyphs: [g] };
+          yRows.push(row);
+        } else {
+          const n = row.glyphs.length;
+          row.baselineY = (row.baselineY * n + g.baselineY) / (n + 1);
+          row.avgH = (row.avgH * n + g.fontSize) / (n + 1);
+          row.glyphs.push(g);
+        }
+      }
+
+      // Split each Y row by horizontal gap (keeps 2-column left/right separate)
+      const lines = [];
+      for (const row of yRows) {
+        row.glyphs.sort((a, b) => a.x - b.x);
+        const colGapThreshold = Math.max(26, row.avgH * 3.0);
+        const segments = [];
+        let curSeg = [row.glyphs[0]];
+        for (let i = 1; i < row.glyphs.length; i++) {
+          const prev = curSeg[curSeg.length - 1];
+          const cur = row.glyphs[i];
+          const gap = cur.x - (prev.x + prev.w);
+          if (gap > colGapThreshold) {
+            segments.push(curSeg);
+            curSeg = [cur];
+          } else {
+            curSeg.push(cur);
+          }
+        }
+        segments.push(curSeg);
+
+        for (const seg of segments) {
+          let text = '';
+          const items = [];
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          let sumH = 0;
+
+          for (let i = 0; i < seg.length; i++) {
+            const g = seg[i];
+            if (i > 0) {
+              const prev = seg[i - 1];
+              const gap = g.x - (prev.x + prev.w);
+              const spaceThr = Math.max(1.1, Math.min(prev.fontSize, g.fontSize) * 0.16);
+              if (gap > spaceThr && !text.endsWith(' ') && !g.str.startsWith(' ')) {
+                text += ' ';
+              }
+            }
+            const cleanStr = g.str;
+            const start = text.length;
+            text += cleanStr;
+            const end = text.length;
+            items.push({ str: cleanStr, x: g.x, y: g.y, w: g.w, h: g.h, start, end });
+            if (g.x < minX) minX = g.x;
+            if (g.y < minY) minY = g.y;
+            if (g.x + g.w > maxX) maxX = g.x + g.w;
+            if (g.y + g.h > maxY) maxY = g.y + g.h;
+            sumH += g.fontSize;
+          }
+
+          const trimmed = text.trim();
+          if (!trimmed) continue;
+          const leadSpaces = text.length - text.trimStart().length;
+          const finalText = leadSpaces > 0 ? text.slice(leadSpaces).trimEnd() : text.trimEnd();
+          if (leadSpaces > 0) {
+            for (const it of items) {
+              it.start -= leadSpaces;
+              it.end -= leadSpaces;
+            }
+          }
+          const avgFont = sumH / seg.length;
+          const midX = (minX + maxX) / 2;
+          const col = (maxX < pageW * 0.54 && minX < pageW * 0.45) ? 0
+            : (minX > pageW * 0.46 ? 1 : (midX < pageW * 0.5 ? 0 : 1));
+          const spansCenter = minX < pageW * 0.43 && maxX > pageW * 0.57;
+
+          lines.push({
+            pageNum,
+            text: finalText,
+            x: minX,
+            y: minY,
+            w: Math.max(1, maxX - minX),
+            h: Math.max(4, maxY - minY),
+            baselineY: row.baselineY,
+            fontSize: avgFont,
+            col: spansCenter ? -1 : col,
+            spansCenter,
+            pageW,
+            pageH,
+            items
+          });
+        }
+      }
+
+      return lines;
+    }
+
+    function orderLinesForReading(lines, pageW) {
+      if (!lines || lines.length <= 1) return lines || [];
+      let leftCount = 0, rightCount = 0, wideCount = 0;
+      for (const ln of lines) {
+        if (ln.spansCenter || ln.w > pageW * 0.62) wideCount++;
+        else if (ln.col === 0) leftCount++;
+        else rightCount++;
+      }
+      const isTwoCol = (leftCount >= 3 && rightCount >= 3 && wideCount <= Math.max(4, lines.length * 0.25));
+      if (!isTwoCol) {
+        return lines.slice().sort((a, b) => (a.baselineY - b.baselineY) || (a.x - b.x));
+      }
+      const left = [], right = [], wide = [];
+      for (const ln of lines) {
+        if (ln.spansCenter || ln.w > pageW * 0.62) wide.push(ln);
+        else if (ln.col === 0) left.push(ln);
+        else right.push(ln);
+      }
+      const byY = (a, b) => (a.baselineY - b.baselineY) || (a.x - b.x);
+      wide.sort(byY);
+      left.sort(byY);
+      right.sort(byY);
+
+      // Put wide headers/titles placed near top before columns; wide footers after
+      const topWide = [], botWide = [];
+      const minColY = Math.min(
+        left.length ? left[0].baselineY : Infinity,
+        right.length ? right[0].baselineY : Infinity
+      );
+      for (const w of wide) {
+        if (w.baselineY <= minColY + 12) topWide.push(w);
+        else botWide.push(w);
+      }
+      return topWide.concat(left, right, botWide);
+    }
+
+    function computeSubRects(line, mStart, mEnd) {
+      const rects = [];
+      for (const it of line.items) {
+        if (it.end <= mStart || it.start >= mEnd) continue;
+        const len = Math.max(1, it.end - it.start);
+        const ovStart = Math.max(mStart, it.start);
+        const ovEnd = Math.min(mEnd, it.end);
+        const f0 = (ovStart - it.start) / len;
+        const f1 = (ovEnd - it.start) / len;
+        const rx = it.x + it.w * f0;
+        const rw = Math.max(2, it.w * (f1 - f0));
+        const ry = it.y;
+        const rh = it.h;
+        rects.push({ x: rx, y: ry, w: rw, h: rh });
+      }
+      if (rects.length <= 1) return rects;
+      // Merge rects on same line that are adjacent
+      rects.sort((a, b) => a.x - b.x);
+      const merged = [Object.assign({}, rects[0])];
+      for (let i = 1; i < rects.length; i++) {
+        const prev = merged[merged.length - 1];
+        const cur = rects[i];
+        if (cur.x <= prev.x + prev.w + 4.5 && Math.abs(cur.y - prev.y) < prev.h * 0.6) {
+          const right = Math.max(prev.x + prev.w, cur.x + cur.w);
+          const top = Math.min(prev.y, cur.y);
+          const bot = Math.max(prev.y + prev.h, cur.y + cur.h);
+          prev.x = Math.min(prev.x, cur.x);
+          prev.y = top;
+          prev.w = right - prev.x;
+          prev.h = bot - top;
+        } else {
+          merged.push(Object.assign({}, cur));
+        }
+      }
+      return merged;
+    }
+
+    function isLikelyHeaderFooter(line) {
+      const t = line.text.trim();
+      if (!t) return true;
+      if (/^\d{1,4}$/.test(t) && (line.y < line.pageH * 0.08 || line.y > line.pageH * 0.91)) return true;
+      if ((line.y < line.pageH * 0.055 || line.y > line.pageH * 0.945) && line.fontSize < 9.5 && !DOI_RE.test(t) && !YEAR_PAREN_RE.test(t)) return true;
+      return false;
+    }
+
+    function parseBibEntry(rawText, meta) {
+      // Join hyphenated line breaks cleanly
+      let clean = String(rawText || '')
+        .replace(/-\s*\n\s*/g, '')
+        .replace(/\s*\n\s*/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+      const doiMatch = clean.match(DOI_RE);
+      const doi = doiMatch ? cleanDoi(doiMatch[1]) : '';
+      const arxivMatch = clean.match(ARXIV_RE);
+      const arxiv = arxivMatch ? arxivMatch[1].replace(/[.,;\)]+$/, '') : '';
+
+      const yp = clean.match(YEAR_PAREN_RE);
+      const ya = yp ? null : clean.match(YEAR_ANY_RE);
+      const year = yp ? yp[1] : (ya ? ya[1] : '');
+      const yearSuffix = yp ? (yp[2] || '') : (ya ? (ya[2] || '') : '');
+      const yearFull = year ? (year + yearSuffix) : '';
+
+      let authors = '';
+      let title = '';
+      let venue = '';
+
+      // Strategy 1: Quoted title (IEEE / ACM / physics style)
+      const qMatch = clean.match(/[“"「『]([^”"」』]{8,280})[”"」』]/);
+      if (qMatch && qMatch.index !== undefined) {
+        const beforeQ = clean.slice(0, qMatch.index).trim().replace(/[,;\.\s]+$/, '');
+        title = qMatch[1].trim().replace(/[,\.\s]+$/, '');
+        const afterQ = clean.slice(qMatch.index + qMatch[0].length).trim().replace(/^[,;\.\s]+/, '');
+        authors = beforeQ;
+        venue = afterQ;
+      } else if (yp && yp.index !== undefined && yp.index >= 3) {
+        // Strategy 2: APA / Harvard style: Authors (2017). Title. Venue.
+        authors = clean.slice(0, yp.index).trim().replace(/[,;\.\s]+$/, '');
+        const afterY = clean.slice(yp.index + yp[0].length).trim().replace(/^[\.,;:\s]+/, '');
+        const parts = afterY.split(/\.\s+(?=[A-Z\u3040-\u9fff])/);
+        if (parts.length >= 2) {
+          title = parts[0].trim();
+          venue = parts.slice(1).join('. ').trim();
+        } else {
+          title = afterY.trim();
+        }
+      } else {
+        // Strategy 3: Split after initial author block without lookbehind (full iOS Safari compatibility)
+        const rawSegs = clean.split(/\.\s+(?=[A-Z\u3040-\u9fff])/);
+        const segs = [];
+        for (let si = 0; si < rawSegs.length; si++) {
+          const part = rawSegs[si];
+          if (segs.length > 0) {
+            const prev = segs[segs.length - 1];
+            if (/(?:^|[\s,\(])(?:[A-Z]|et\s+al|vol|no|pp|ed|eds|fig|eq|dr|prof|jr|sr)$/i.test(prev.trim())) {
+              segs[segs.length - 1] = prev + '. ' + part;
+              continue;
+            }
+          }
+          segs.push(part);
+        }
+        if (segs.length >= 3) {
+          authors = segs[0].trim();
+          title = segs[1].trim();
+          venue = segs.slice(2).join('. ').trim();
+        } else if (segs.length === 2) {
+          authors = segs[0].trim();
+          title = segs[1].trim();
+        } else {
+          title = clean;
+        }
+      }
+
+      // Trim trailing metadata clutter from venue
+      venue = venue
+        .replace(/\b(?:https?:\/\/doi\.org\/\S+|doi\s*[:\s]\s*\S+)\.?$/i, '')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/[,\s]+$/, '')
+        .trim();
+
+      // Determine first author surname
+      let firstAuthor = '';
+      if (authors) {
+        const a0 = authors.replace(/^and\s+/i, '').trim();
+        const commaSplit = a0.split(/,/)[0].trim();
+        // Handle "A. B. Smith" vs "Smith, A. B." vs "Vaswani et al."
+        const tokens = commaSplit
+          .replace(/\bet\s+al\.?/i, '')
+          .replace(/\band\b|&/gi, ' ')
+          .trim()
+          .split(/\s+/)
+          .filter(t => t && !/^[A-Z]\.?$/.test(t) && !/^[A-Z]\.[A-Z]\.?$/.test(t));
+        if (commaSplit.length > 0 && a0.includes(',') && tokens.length <= 2) {
+          firstAuthor = tokens[tokens.length - 1] || tokens[0] || '';
+        } else if (tokens.length > 0) {
+          firstAuthor = tokens[tokens.length - 1];
+        }
+      }
+      firstAuthor = firstAuthor.replace(/[.,;:()\[\]]+/g, '').trim();
+
+      // Build formatted citation copy text
+      const copyParts = [];
+      if (authors) copyParts.push(authors + (yearFull ? ` (${yearFull}).` : '.'));
+      else if (yearFull) copyParts.push(`(${yearFull}).`);
+      if (title) copyParts.push(title.replace(/\.$/, '') + '.');
+      if (venue) copyParts.push(venue.replace(/\.$/, '') + '.');
+      if (doi) copyParts.push(`https://doi.org/${doi}`);
+      else if (arxiv) copyParts.push(`arXiv:${arxiv}`);
+      const formatted = copyParts.length ? copyParts.join(' ') : clean;
+
+      return {
+        id: meta.id,
+        kind: meta.kind, // 'number' | 'authorYear'
+        number: meta.number !== undefined ? meta.number : null,
+        label: meta.label,
+        authors: authors || '',
+        firstAuthor,
+        firstAuthorNorm: normalizeAuthorToken(firstAuthor),
+        year,
+        yearFull,
+        title: title || clean.slice(0, 180),
+        venue,
+        doi,
+        arxiv,
+        raw: clean,
+        formatted,
+        targetPage: meta.targetPage,
+        targetY: meta.targetY,
+        targetRects: meta.targetRects || []
+      };
+    }
+
+    function splitReferenceEntries(refLines) {
+      const cleaned = refLines.filter(ln => !isLikelyHeaderFooter(ln));
+      if (cleaned.length === 0) return { mode: 'none', entries: [], byNumber: new Map(), byAuthorYear: [] };
+
+      // 1) Try bracketed numeric format: [1] ...
+      const bracketStarts = [];
+      for (let i = 0; i < cleaned.length; i++) {
+        const t = cleaned[i].text.trim();
+        const m1 = t.match(NUM_ENTRY_BRACKET_RE);
+        const m0 = !m1 ? t.match(NUM_ONLY_BRACKET_RE) : null;
+        if (m1) {
+          const num = parseInt(m1[1], 10);
+          if (num >= 1 && num <= 999) bracketStarts.push({ idx: i, num, rest: m1[2] || '' });
+        } else if (m0) {
+          const num = parseInt(m0[1], 10);
+          if (num >= 1 && num <= 999) bracketStarts.push({ idx: i, num, rest: '' });
+        }
+      }
+
+      // Filter false positives: keep strictly increasing-ish numeric sequence
+      const buildNumericEntries = (starts) => {
+        const validStarts = [];
+        let lastNum = 0;
+        for (const s of starts) {
+          if (s.num === lastNum + 1 || (validStarts.length === 0 && s.num === 1) || (s.num > lastNum && s.num <= lastNum + 12)) {
+            validStarts.push(s);
+            lastNum = s.num;
+          }
+        }
+        if (validStarts.length < 1) return null;
+        if (starts.length >= 2 && validStarts.length < 2) return null;
+
+        const entries = [];
+        const byNumber = new Map();
+        for (let i = 0; i < validStarts.length; i++) {
+          const st = validStarts[i];
+          const endIdx = (i + 1 < validStarts.length) ? validStarts[i + 1].idx : cleaned.length;
+          const groupLines = cleaned.slice(st.idx, endIdx);
+          const firstLine = groupLines[0];
+          const rawJoined = [st.rest].concat(groupLines.slice(1).map(l => l.text)).filter(Boolean).join('\n');
+          if (!rawJoined.trim()) continue;
+          const hlLines = groupLines.slice(0, Math.min(3, groupLines.length));
+          const targetRects = hlLines
+            .filter(l => l.pageNum === firstLine.pageNum)
+            .map(l => ({ x: l.x, y: l.y, w: l.w, h: l.h }));
+          const entry = parseBibEntry(rawJoined, {
+            id: `num:${st.num}`,
+            kind: 'number',
+            number: st.num,
+            label: `[${st.num}]`,
+            targetPage: firstLine.pageNum,
+            targetY: firstLine.y,
+            targetRects
+          });
+          entries.push(entry);
+          if (!byNumber.has(st.num)) byNumber.set(st.num, entry);
+        }
+        return entries.length > 0 ? { mode: 'number', entries, byNumber, byAuthorYear: [] } : null;
+      };
+
+      if (bracketStarts.length >= 1) {
+        const res = buildNumericEntries(bracketStarts);
+        if (res) return res;
+      }
+
+      // 2) Try dotted numeric format: "1. Author..."
+      const dotStarts = [];
+      for (let i = 0; i < cleaned.length; i++) {
+        const t = cleaned[i].text.trim();
+        const m = t.match(NUM_ENTRY_DOT_RE);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (num >= 1 && num <= 999 && m[2] && /^[A-Z\u00C0-\u024F\u3040-\u9fff"“]/.test(m[2].trim())) {
+            dotStarts.push({ idx: i, num, rest: m[2] });
+          }
+        }
+      }
+      if (dotStarts.length >= 2) {
+        const res = buildNumericEntries(dotStarts);
+        if (res && res.entries.length >= 2) return res;
+      }
+
+      // 3) Author-year format (hanging indent + author-start heuristic)
+      const colMinX = new Map();
+      for (const ln of cleaned) {
+        const k = `${ln.pageNum}:${ln.col}`;
+        const prev = colMinX.get(k);
+        if (prev === undefined || ln.x < prev) colMinX.set(k, ln.x);
+      }
+
+      // Check whether hanging indent is consistently used
+      let hangingHits = 0;
+      let nonHangingHits = 0;
+      for (let i = 0; i < cleaned.length; i++) {
+        const ln = cleaned[i];
+        const minX = colMinX.get(`${ln.pageNum}:${ln.col}`) ?? ln.x;
+        if (ln.x - minX >= 5) hangingHits++;
+        else nonHangingHits++;
+      }
+      const useHanging = hangingHits >= 2 && nonHangingHits >= 2;
+
+      const ayGroups = [];
+      let curGroup = [];
+      const startsAuthorEntry = (ln, prevLn) => {
+        const t = ln.text.trim();
+        if (!t) return false;
+        const minX = colMinX.get(`${ln.pageNum}:${ln.col}`) ?? ln.x;
+        const atMargin = (ln.x - minX) <= 4.5;
+        const looksLikeAuthorStart = /^[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+(?:\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]+)?\s*(?:,\s*[A-Z]|\s+et\s+al|\s+(?:and|&)\s+[A-Z]|\s*\((?:19|20)\d{2})/.test(t)
+          || /^[^\d\s\.,;:]{1,20}(?:\s+[^\d\s\.,;:]{1,20})?\s*[\(\（](?:19|20)\d{2}/.test(t);
+
+        if (useHanging) {
+          return atMargin && curGroup.length > 0;
+        }
+        if (prevLn && prevLn.pageNum === ln.pageNum && prevLn.col === ln.col) {
+          const vGap = ln.baselineY - prevLn.baselineY;
+          const prevEnded = /[\.。]\s*$/.test(prevLn.text.trim()) || DOI_RE.test(prevLn.text) || /arXiv:/i.test(prevLn.text);
+          if (vGap > Math.max(prevLn.fontSize, ln.fontSize) * 1.55 && looksLikeAuthorStart) return true;
+          if (prevEnded && looksLikeAuthorStart && curGroup.length >= 1) return true;
+        } else if (prevLn && looksLikeAuthorStart && curGroup.length >= 1) {
+          return true;
+        }
+        return false;
+      };
+
+      for (let i = 0; i < cleaned.length; i++) {
+        const ln = cleaned[i];
+        const prev = i > 0 ? cleaned[i - 1] : null;
+        if (curGroup.length > 0 && startsAuthorEntry(ln, prev)) {
+          ayGroups.push(curGroup);
+          curGroup = [ln];
+        } else {
+          curGroup.push(ln);
+        }
+      }
+      if (curGroup.length > 0) ayGroups.push(curGroup);
+
+      const entries = [];
+      const byAuthorYear = [];
+      for (let i = 0; i < ayGroups.length; i++) {
+        const grp = ayGroups[i];
+        const firstLine = grp[0];
+        const rawJoined = grp.map(l => l.text).join('\n');
+        if (rawJoined.length < 18) continue;
+        const hlLines = grp.slice(0, Math.min(3, grp.length));
+        const targetRects = hlLines
+          .filter(l => l.pageNum === firstLine.pageNum)
+          .map(l => ({ x: l.x, y: l.y, w: l.w, h: l.h }));
+        const shortLabel = '';
+        const entry = parseBibEntry(rawJoined, {
+          id: `ay:${i + 1}`,
+          kind: 'authorYear',
+          number: null,
+          label: shortLabel,
+          targetPage: firstLine.pageNum,
+          targetY: firstLine.y,
+          targetRects
+        });
+        entry.label = entry.firstAuthor && entry.yearFull
+          ? `${entry.firstAuthor}, ${entry.yearFull}`
+          : (entry.firstAuthor || entry.yearFull || `Ref ${i + 1}`);
+        entries.push(entry);
+        if (entry.firstAuthorNorm && entry.year) {
+          byAuthorYear.push(entry);
+        }
+      }
+
+      return { mode: entries.length > 0 ? 'authorYear' : 'none', entries, byNumber: new Map(), byAuthorYear };
+    }
+
+    function expandNumberSpec(spec) {
+      const nums = [];
+      const seen = new Set();
+      const parts = String(spec || '').split(/[,;]+/);
+      for (const rawPart of parts) {
+        const part = rawPart.trim();
+        if (!part) continue;
+        const rangeM = part.match(/^(\d{1,3})\s*[-–—−]\s*(\d{1,3})$/);
+        if (rangeM) {
+          const a = parseInt(rangeM[1], 10);
+          const b = parseInt(rangeM[2], 10);
+          if (a >= 1 && b >= a && (b - a) <= 30) {
+            for (let k = a; k <= b; k++) {
+              if (!seen.has(k)) { seen.add(k); nums.push(k); }
+            }
+          }
+          continue;
+        }
+        // Space-separated small list inside brackets (e.g. [1 2])
+        const toks = part.split(/\s+/);
+        for (const tk of toks) {
+          if (/^\d{1,3}$/.test(tk)) {
+            const n = parseInt(tk, 10);
+            if (n >= 1 && n <= 999 && !seen.has(n)) {
+              seen.add(n);
+              nums.push(n);
+            }
+          }
+        }
+      }
+      return nums;
+    }
+
+    function findAuthorYearMatches(authorStr, yearToken, byAuthorYear) {
+      const aNorm = normalizeAuthorToken(authorStr);
+      if (!aNorm || aNorm.length < 2) return [];
+      const ym = String(yearToken || '').match(/^((?:19|20)\d{2})([a-z])?$/i);
+      if (!ym) return [];
+      const yr = ym[1];
+      const suf = (ym[2] || '').toLowerCase();
+
+      const exact = [];
+      const loose = [];
+      for (const e of byAuthorYear) {
+        if (e.year !== yr) continue;
+        if (e.firstAuthorNorm === aNorm || (aNorm.length >= 4 && e.firstAuthorNorm.startsWith(aNorm)) || (e.firstAuthorNorm.length >= 4 && aNorm.startsWith(e.firstAuthorNorm))) {
+          if (suf && e.yearFull.toLowerCase() === (yr + suf)) exact.push(e);
+          else if (!suf) loose.push(e);
+          else loose.push(e);
+        } else if (e.authors && normalizeAuthorToken(e.authors).includes(aNorm) && aNorm.length >= 4) {
+          // Secondary fallback when author string appears in entry authors
+          if (suf && e.yearFull.toLowerCase() === (yr + suf)) exact.push(e);
+        }
+      }
+      if (exact.length > 0) return exact.slice(0, 3);
+      if (loose.length > 0) return loose.slice(0, 3);
+      return [];
+    }
+
+    function rectsOverlap(a, b) {
+      return a.x < b.x + b.w - 1 && a.x + a.w > b.x + 1 && a.y < b.y + b.h - 1 && a.y + a.h > b.y + 1;
+    }
+
+    async function parsePdf(pdfDoc, opts = {}) {
+      const empty = { mode: 'none', entries: [], hotspotsByPage: new Map(), totalHotspots: 0, refStartPage: 0 };
+      if (!pdfDoc || !pdfDoc.numPages) return empty;
+      const totalPages = pdfDoc.numPages;
+      const scanLimit = Math.min(totalPages, MAX_SCAN_PAGES);
+      const isCancelled = typeof opts.isCancelled === 'function' ? opts.isCancelled : () => false;
+
+      // Determine pages to extract (if > MAX_SCAN_PAGES, scan first 55 + last 25)
+      const pageNums = [];
+      if (totalPages <= scanLimit) {
+        for (let i = 1; i <= totalPages; i++) pageNums.push(i);
+      } else {
+        for (let i = 1; i <= 55; i++) pageNums.push(i);
+        for (let i = Math.max(56, totalPages - 24); i <= totalPages; i++) pageNums.push(i);
+      }
+
+      const pagesLines = new Map();
+      const pageWidths = new Map();
+      for (let i = 0; i < pageNums.length; i++) {
+        if (isCancelled()) return empty;
+        const pn = pageNums[i];
+        try {
+          const page = await pdfDoc.getPage(pn);
+          const baseVp = page.getViewport({ scale: 1.0 });
+          const textContent = await page.getTextContent();
+          const rawLines = extractPageLines(pn, textContent, baseVp);
+          pagesLines.set(pn, orderLinesForReading(rawLines, baseVp.width));
+          pageWidths.set(pn, baseVp.width);
+        } catch (_) {
+          pagesLines.set(pn, []);
+        }
+        // Yield briefly on large PDFs
+        if (i > 0 && i % 10 === 0) {
+          await new Promise(r => setTimeout(r, 0));
+        }
+      }
+      if (isCancelled()) return empty;
+
+      // Locate last plausible References / Bibliography / 参考文献 heading
+      let refHeading = null;
+      for (let i = pageNums.length - 1; i >= 0; i--) {
+        const pn = pageNums[i];
+        const lines = pagesLines.get(pn) || [];
+        for (let li = lines.length - 1; li >= 0; li--) {
+          if (isRefHeading(lines[li].text)) {
+            refHeading = { pageNum: pn, lineIdx: li };
+            break;
+          }
+        }
+        if (refHeading) break;
+      }
+
+      if (!refHeading) return empty;
+
+      // Collect lines inside References section
+      const refLines = [];
+      let stopped = false;
+      for (const pn of pageNums) {
+        if (pn < refHeading.pageNum) continue;
+        const lines = pagesLines.get(pn) || [];
+        const startIdx = (pn === refHeading.pageNum) ? (refHeading.lineIdx + 1) : 0;
+        for (let li = startIdx; li < lines.length; li++) {
+          const ln = lines[li];
+          if (pn > refHeading.pageNum || li > refHeading.lineIdx + 2) {
+            if (isStopHeading(ln)) { stopped = true; break; }
+          }
+          refLines.push(ln);
+        }
+        if (stopped) break;
+      }
+
+      const parsed = splitReferenceEntries(refLines);
+      if (parsed.entries.length === 0) {
+        return { mode: 'none', entries: [], hotspotsByPage: new Map(), totalHotspots: 0, refStartPage: refHeading.pageNum };
+      }
+
+      // Scan body lines (before References heading) for inline citation hotspots
+      const hotspotsByPage = new Map();
+      let totalHotspots = 0;
+
+      for (const pn of pageNums) {
+        if (pn > refHeading.pageNum) break;
+        const lines = pagesLines.get(pn) || [];
+        const limitIdx = (pn === refHeading.pageNum) ? refHeading.lineIdx : lines.length;
+        const pageSpots = [];
+        let spotSeq = 1;
+
+        for (let li = 0; li < limitIdx; li++) {
+          const ln = lines[li];
+          if (!ln || !ln.text || isLikelyHeaderFooter(ln)) continue;
+          const text = ln.text;
+
+          // 1) Numeric citations: [1], [2, 3], [1-4]
+          if (parsed.byNumber.size > 0) {
+            NUM_CITE_RE.lastIndex = 0;
+            let m;
+            while ((m = NUM_CITE_RE.exec(text)) !== null) {
+              const spec = m[1];
+              // Skip isolated 4-digit year-like numbers
+              const nums = expandNumberSpec(spec);
+              if (nums.length === 0) continue;
+              const matched = [];
+              for (const n of nums) {
+                const e = parsed.byNumber.get(n);
+                if (e) matched.push(e);
+              }
+              if (matched.length === 0) continue;
+              const rects = computeSubRects(ln, m.index, m.index + m[0].length);
+              if (rects.length === 0) continue;
+              pageSpots.push({
+                id: `${pn}-${spotSeq++}`,
+                pageNum: pn,
+                rawText: m[0],
+                entries: matched,
+                rects
+              });
+              totalHotspots++;
+            }
+          }
+
+          // 2) Parenthetical author-year citations: (Vaswani et al., 2017; Devlin et al., 2019)
+          if (parsed.byAuthorYear.length > 0) {
+            PAREN_GROUP_RE.lastIndex = 0;
+            let pm;
+            while ((pm = PAREN_GROUP_RE.exec(text)) !== null) {
+              const inner = pm[1];
+              if (!/(?:19|20)\d{2}/.test(inner)) continue;
+              const clauses = inner.split(/\s*;\s*/);
+              const matched = [];
+              const seenIds = new Set();
+              for (const clause of clauses) {
+                const cl = clause.trim().replace(/^(?:e\.g\.|i\.e\.|cf\.|see(?:\s+also)?|for\s+example|also)\s*,?\s*/i, '');
+                const cy = cl.match(/^([A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]{1,28})(?:\s+et\s+al\.?|\s+(?:and|&)\s+[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]{1,28}(?:,\s*[A-Z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’\-]{1,28})*)?[,，]?\s*((?:19|20)\d{2}[a-z]?(?:\s*,\s*(?:19|20)\d{2}[a-z]?)*)/);
+                if (!cy) continue;
+                const auth = cy[1];
+                if (INVALID_AUTHOR_WORDS.has(auth.toLowerCase())) continue;
+                const years = cy[2].split(/\s*,\s*/);
+                for (const ytok of years) {
+                  const hits = findAuthorYearMatches(auth, ytok.trim(), parsed.byAuthorYear);
+                  for (const h of hits) {
+                    if (!seenIds.has(h.id)) {
+                      seenIds.add(h.id);
+                      matched.push(h);
+                    }
+                  }
+                }
+              }
+              if (matched.length === 0) continue;
+              const rects = computeSubRects(ln, pm.index, pm.index + pm[0].length);
+              if (rects.length === 0) continue;
+              if (pageSpots.some(sp => sp.rects.some(r1 => rects.some(r2 => rectsOverlap(r1, r2))))) continue;
+              pageSpots.push({
+                id: `${pn}-${spotSeq++}`,
+                pageNum: pn,
+                rawText: pm[0],
+                entries: matched,
+                rects
+              });
+              totalHotspots++;
+            }
+
+            // 3) Narrative citations: Vaswani et al. (2017)
+            NARRATIVE_CITE_RE.lastIndex = 0;
+            let nm;
+            while ((nm = NARRATIVE_CITE_RE.exec(text)) !== null) {
+              const auth = nm[1];
+              if (INVALID_AUTHOR_WORDS.has(auth.toLowerCase())) continue;
+              const years = nm[2].split(/\s*[,;]\s*/);
+              const matched = [];
+              const seenIds = new Set();
+              for (const ytok of years) {
+                const hits = findAuthorYearMatches(auth, ytok.trim(), parsed.byAuthorYear);
+                for (const h of hits) {
+                  if (!seenIds.has(h.id)) {
+                    seenIds.add(h.id);
+                    matched.push(h);
+                  }
+                }
+              }
+              if (matched.length === 0) continue;
+              const rects = computeSubRects(ln, nm.index, nm.index + nm[0].length);
+              if (rects.length === 0) continue;
+              if (pageSpots.some(sp => sp.rects.some(r1 => rects.some(r2 => rectsOverlap(r1, r2))))) continue;
+              pageSpots.push({
+                id: `${pn}-${spotSeq++}`,
+                pageNum: pn,
+                rawText: nm[0],
+                entries: matched,
+                rects
+              });
+              totalHotspots++;
+            }
+          }
+        }
+
+        if (pageSpots.length > 0) hotspotsByPage.set(pn, pageSpots);
+      }
+
+      return {
+        mode: parsed.mode,
+        entries: parsed.entries,
+        hotspotsByPage,
+        totalHotspots,
+        refStartPage: refHeading.pageNum
+      };
+    }
+
+    return { parsePdf, expandNumberSpec, parseBibEntry };
+  })();
+
   class InkDocumentEngine {
     constructor(containerEl, opts = {}) {
       this.container = containerEl;
@@ -813,9 +1687,12 @@
       this.onRestoreWarning = opts.onRestoreWarning || (() => {});
       this.onLassoChange = opts.onLassoChange || (() => {});
       this.onTextCommentClick = opts.onTextCommentClick || null;
+      this.onCitationClick = opts.onCitationClick || null;
+      this.onCitationsParsed = opts.onCitationsParsed || null;
       this.readOnly = Boolean(opts.readOnly);
       this.enableUndoGesture = opts.enableUndoGesture !== undefined ? Boolean(opts.enableUndoGesture) : !this.readOnly;
       this.jpFontFallbackMode = Boolean(opts.jpFontFallbackMode);
+      this.citationOverlayEnabled = opts.citationOverlayEnabled !== undefined ? Boolean(opts.citationOverlayEnabled) : true;
       this._resolvedCdnBase = '';
 
       this.basePdfBytes = null;
@@ -849,6 +1726,11 @@
       this._renderToken = 0;
       this._hdTimer = null;
       this._scrollTimer = null;
+      this.citationData = null;
+      this._citationToken = 0;
+      this._activeHotspotKey = '';
+      this._jumpHighlightTimer = null;
+      this._lastPenTime = 0;
 
       this._bindViewportGestures();
     }
@@ -969,6 +1851,10 @@
           pv.lassoSvg.setAttribute('width', w.toFixed(2));
           pv.lassoSvg.setAttribute('height', h.toFixed(2));
         }
+        if (pv.hotspotSvg) {
+          pv.hotspotSvg.setAttribute('width', w.toFixed(2));
+          pv.hotspotSvg.setAttribute('height', h.toFixed(2));
+        }
         if (pv.textLayer) {
           pv.textLayer.style.transform = `scale(${this.scale})`;
         }
@@ -1057,6 +1943,7 @@
       el.addEventListener('touchstart', (e) => {
         if (hasStylusTouch(e.touches) || hasStylusTouch(e.changedTouches) || this.activeDraw) {
           g.hadStylus = true;
+          this._lastPenTime = performance.now();
           if (!this.readOnly && this.tool !== 'pan') e.preventDefault();
           return;
         }
@@ -1156,6 +2043,26 @@
 
         if (fingers.length === 0) {
           const elapsed = performance.now() - g.tapStartTime;
+          if (g.maxFingers === 1 &&
+              this.citationOverlayEnabled &&
+              g.active &&
+              !g.hadStylus &&
+              !g.isPinching &&
+              !g.pinchCoolingDown &&
+              elapsed <= 300 &&
+              g.maxMove < 12 &&
+              (performance.now() - this._lastPenTime) > 350 &&
+              e.type === 'touchend' &&
+              e.changedTouches && e.changedTouches.length === 1) {
+            const tgt = e.target;
+            const skipEl = tgt && tgt.closest && tgt.closest('button, input, select, textarea, a, .text-comment-pin');
+            const sel = global.getSelection ? global.getSelection() : null;
+            const hasActiveSel = (this.tool === 'text') && sel && !sel.isCollapsed && String(sel.toString() || '').trim().length > 0;
+            if (!skipEl && !hasActiveSel) {
+              const ct = e.changedTouches[0];
+              this._tryOpenCitationAtClientPoint(ct.clientX, ct.clientY);
+            }
+          }
           if (this.enableUndoGesture &&
               !this.readOnly &&
               g.active &&
@@ -1183,6 +2090,16 @@
 
       el.addEventListener('touchend', onTouchEndOrCancel, { passive: true });
       el.addEventListener('touchcancel', onTouchEndOrCancel, { passive: true });
+      el.addEventListener('click', (e) => {
+        if (!this.citationOverlayEnabled || !this.citationData) return;
+        if (!this.readOnly && this.tool !== 'pan' && this.tool !== 'text') return;
+        if ((performance.now() - this._lastPenTime) <= 350) return;
+        const tgt = e.target;
+        if (tgt && tgt.closest && tgt.closest('button, input, select, textarea, a, .text-comment-pin')) return;
+        const sel = global.getSelection ? global.getSelection() : null;
+        if (this.tool === 'text' && sel && !sel.isCollapsed && String(sel.toString() || '').trim().length > 0) return;
+        this._tryOpenCitationAtClientPoint(e.clientX, e.clientY);
+      });
 
       // デスクトップ検証用: Ctrl / Cmd + ホイールでPDF領域のみズーム
       el.addEventListener('wheel', (e) => {
@@ -1517,6 +2434,10 @@
       this.redoStack = [];
       this.nextStrokeId = 1;
       this.nextHighlightId = 1;
+      this.citationData = null;
+      this._citationToken++;
+      this._activeHotspotKey = '';
+      if (this._jumpHighlightTimer) { clearTimeout(this._jumpHighlightTimer); this._jumpHighlightTimer = null; }
 
       let cleanBaseBytes = inputBytes;
       let restoredCount = 0;
@@ -1659,6 +2580,7 @@
         this.container.scrollLeft = prevLeft;
       }
       this.onPageChange(1, this.pageCount);
+      this._scheduleCitationParse(this._renderToken);
       return { pageCount: this.pageCount, restoredCount };
     }
 
@@ -1775,6 +2697,15 @@
         height: vp.height.toFixed(2)
       });
 
+      // インライン引用ホットスポット層（pointer-events: none で Apple Pencil 完全透過）
+      const hotspotSvg = createSvgEl('svg', {
+        class: 'ref-hotspot-layer',
+        viewBox: `0 0 ${baseVp.width} ${baseVp.height}`,
+        width: vp.width.toFixed(2),
+        height: vp.height.toFixed(2)
+      });
+      if (!this.citationOverlayEnabled) hotspotSvg.style.display = 'none';
+
       // PDF テキスト選択レイヤー（baseスケールで構築し CSS scale で追従）
       const textLayer = document.createElement('div');
       textLayer.className = 'text-layer';
@@ -1801,6 +2732,7 @@
       wrapper.appendChild(liveSvg);
       wrapper.appendChild(guideSvg);
       wrapper.appendChild(lassoSvg);
+      wrapper.appendChild(hotspotSvg);
       wrapper.appendChild(textLayer);
       wrapper.appendChild(commentLayer);
       wrapper.appendChild(snapBadge);
@@ -1810,7 +2742,7 @@
 
       const pv = {
         wrapper, pdfCanvas, inkSvg, textHlLayer, hlLayer, penLayer,
-        liveSvg, liveHlLayer, livePenLayer, guideSvg, lassoSvg,
+        liveSvg, liveHlLayer, livePenLayer, guideSvg, lassoSvg, hotspotSvg,
         textLayer, commentLayer, snapBadge,
         eraserRing, badge,
         baseW: baseVp.width, baseH: baseVp.height,
@@ -1849,6 +2781,7 @@
       }
       this.updateCursors();
       if (this.tool === 'text') this._ensureVisibleTextLayers();
+      this._renderAllCitationHotspots();
     }
 
     async _ensureTextLayerForPage(pv, token = this._renderToken) {
@@ -2028,6 +2961,7 @@
       target.addEventListener('pointerdown', (e) => {
         // 指（touch）での描画を完全ブロック：Apple Pencil（pen）およびデスクトップ確認用マウスのみ許可
         if (this.readOnly || this.tool === 'pan' || this.tool === 'text') return;
+        if (e.pointerType === 'pen') this._lastPenTime = performance.now();
         if (e.pointerType === 'touch') return;
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
@@ -2425,6 +3359,7 @@
           this.markDirty(true);
           this._notifyHistory();
         }
+        if (ad.pointerType === 'pen') this._lastPenTime = performance.now();
         this.activeDraw = null;
       };
 
@@ -2974,6 +3909,266 @@
       pv.penLayer.appendChild(penFrag);
     }
 
+
+    // ===== インライン引用文献プレビュー API (v4.7) =====
+    setCitationOverlayEnabled(enabled) {
+      this.citationOverlayEnabled = Boolean(enabled);
+      if (!this.citationOverlayEnabled) this._activeHotspotKey = '';
+      for (const pv of this.pageViews.values()) {
+        if (pv.hotspotSvg) {
+          pv.hotspotSvg.style.display = this.citationOverlayEnabled ? '' : 'none';
+        }
+      }
+      if (this.citationOverlayEnabled) {
+        this._renderAllCitationHotspots();
+      }
+    }
+
+    setActiveCitationHotspot(pageNum, hotspotId) {
+      const next = (pageNum && hotspotId) ? `${pageNum}:${hotspotId}` : '';
+      if (this._activeHotspotKey === next) return;
+      const prevPage = this._activeHotspotKey ? parseInt(this._activeHotspotKey.split(':')[0], 10) : 0;
+      this._activeHotspotKey = next;
+      if (prevPage) this._renderCitationHotspots(prevPage);
+      if (pageNum && pageNum !== prevPage) this._renderCitationHotspots(pageNum);
+    }
+
+    clearActiveCitationHotspot() {
+      this.setActiveCitationHotspot(0, '');
+    }
+
+    _scheduleCitationParse(renderToken) {
+      const myToken = ++this._citationToken;
+      const pdfDoc = this.pdfDoc;
+      if (!pdfDoc) return;
+      if (typeof this.onCitationsParsed === 'function') {
+        this.onCitationsParsed({ mode: 'loading', count: 0, hotspotCount: 0, refStartPage: 0 });
+      }
+      setTimeout(async () => {
+        if (myToken !== this._citationToken || renderToken !== this._renderToken || this.pdfDoc !== pdfDoc) return;
+        try {
+          const data = await CitationParser.parsePdf(pdfDoc, {
+            isCancelled: () => (myToken !== this._citationToken || this.pdfDoc !== pdfDoc)
+          });
+          if (myToken !== this._citationToken || this.pdfDoc !== pdfDoc) return;
+          this.citationData = data;
+          this._renderAllCitationHotspots();
+          if (typeof this.onCitationsParsed === 'function') {
+            this.onCitationsParsed({
+              mode: data.mode,
+              count: data.entries.length,
+              hotspotCount: data.totalHotspots,
+              refStartPage: data.refStartPage
+            });
+          }
+        } catch (err) {
+          console.warn('[InkEngine] 引用文献の解析をスキップ:', err);
+          if (typeof this.onCitationsParsed === 'function') {
+            this.onCitationsParsed({ mode: 'error', count: 0, hotspotCount: 0, refStartPage: 0 });
+          }
+        }
+      }, 45);
+    }
+
+    _renderAllCitationHotspots() {
+      for (const pv of this.pageViews.values()) {
+        this._renderCitationHotspots(pv.pageNum);
+      }
+    }
+
+    _renderCitationHotspots(pageNum) {
+      const pv = this.pageViews.get(pageNum);
+      if (!pv || !pv.hotspotSvg) return;
+      pv.hotspotSvg.style.display = this.citationOverlayEnabled ? '' : 'none';
+      pv.hotspotSvg.innerHTML = '';
+      if (!this.citationOverlayEnabled || !this.citationData || !this.citationData.hotspotsByPage) return;
+      const spots = this.citationData.hotspotsByPage.get(pageNum) || [];
+      if (spots.length === 0) return;
+
+      const frag = document.createDocumentFragment();
+      for (const sp of spots) {
+        const isActive = this._activeHotspotKey === `${pageNum}:${sp.id}`;
+        const g = createSvgEl('g', {
+          class: isActive ? 'ref-hotspot-group active' : 'ref-hotspot-group'
+        });
+        for (const r of sp.rects) {
+          g.appendChild(createSvgEl('rect', {
+            class: 'ref-hotspot-rect',
+            x: (r.x - 1).toFixed(2),
+            y: (r.y - 0.5).toFixed(2),
+            width: (r.w + 2).toFixed(2),
+            height: (r.h + 1).toFixed(2),
+            rx: '2'
+          }));
+          const uy = r.y + r.h + 0.6;
+          g.appendChild(createSvgEl('line', {
+            class: 'ref-hotspot-line',
+            x1: r.x.toFixed(2),
+            y1: uy.toFixed(2),
+            x2: (r.x + r.w).toFixed(2),
+            y2: uy.toFixed(2)
+          }));
+        }
+        frag.appendChild(g);
+      }
+      pv.hotspotSvg.appendChild(frag);
+    }
+
+    _tryOpenCitationAtClientPoint(clientX, clientY) {
+      if (!this.citationData || !this.citationData.hotspotsByPage) return false;
+      for (const pv of this.pageViews.values()) {
+        const rect = pv.wrapper.getBoundingClientRect();
+        if (clientX < rect.left - 4 || clientX > rect.right + 4 || clientY < rect.top - 4 || clientY > rect.bottom + 4) {
+          continue;
+        }
+        const spots = this.citationData.hotspotsByPage.get(pv.pageNum);
+        if (!spots || spots.length === 0) return false;
+        const bx = (clientX - rect.left) / (rect.width / pv.baseW);
+        const by = (clientY - rect.top) / (rect.height / pv.baseH);
+        const padX = 4.0;
+        const padY = 5.0;
+        let hit = null;
+        for (const sp of spots) {
+          if (sp.rects.some(r => bx >= r.x - padX && bx <= r.x + r.w + padX && by >= r.y - padY && by <= r.y + r.h + padY)) {
+            hit = sp;
+            break;
+          }
+        }
+        if (hit && typeof this.onCitationClick === 'function') {
+          this.setActiveCitationHotspot(pv.pageNum, hit.id);
+          this.onCitationClick({
+            engine: this,
+            hotspot: hit,
+            pageNum: pv.pageNum,
+            clientX,
+            clientY
+          });
+          return true;
+        }
+        return false;
+      }
+      return false;
+    }
+
+    getScrollPosition() {
+      return {
+        scrollTop: this.container ? this.container.scrollTop : 0,
+        scrollLeft: this.container ? this.container.scrollLeft : 0,
+        pageNum: this._estimateCurrentPageNum()
+      };
+    }
+
+    _estimateCurrentPageNum() {
+      if (!this.container || this.pageViews.size === 0) return 1;
+      const midY = this.container.scrollTop + this.container.clientHeight * 0.35;
+      let bestPage = 1;
+      let bestDist = Infinity;
+      for (const pv of this.pageViews.values()) {
+        const top = pv.wrapper.offsetTop;
+        const bot = top + pv.wrapper.offsetHeight;
+        if (midY >= top && midY <= bot) return pv.pageNum;
+        const d = Math.min(Math.abs(midY - top), Math.abs(midY - bot));
+        if (d < bestDist) { bestDist = d; bestPage = pv.pageNum; }
+      }
+      return bestPage;
+    }
+
+    restoreScrollPosition(pos) {
+      if (!this.container || !pos) return;
+      try {
+        this.container.scrollTo({
+          top: Math.max(0, Number(pos.scrollTop) || 0),
+          left: Math.max(0, Number(pos.scrollLeft) || 0),
+          behavior: 'smooth'
+        });
+      } catch (_) {
+        this.container.scrollTop = Math.max(0, Number(pos.scrollTop) || 0);
+        this.container.scrollLeft = Math.max(0, Number(pos.scrollLeft) || 0);
+      }
+    }
+
+    scrollToCitationTarget(entry) {
+      if (!entry || !entry.targetPage) return false;
+      const pv = this.pageViews.get(entry.targetPage);
+      if (!pv || !pv.wrapper || !this.container) return false;
+
+      // Clear any previous jump highlights
+      if (this._jumpHighlightTimer) {
+        clearTimeout(this._jumpHighlightTimer);
+        this._jumpHighlightTimer = null;
+      }
+      for (const v of this.pageViews.values()) {
+        if (v.hotspotSvg) {
+          v.hotspotSvg.querySelectorAll('.ref-jump-highlight').forEach(el => el.remove());
+        }
+      }
+
+      const targetOffsetInPage = (Number(entry.targetY) || 0) * this.scale;
+      const desiredTop = Math.max(0, pv.wrapper.offsetTop + targetOffsetInPage - Math.max(80, this.container.clientHeight * 0.22));
+      try {
+        this.container.scrollTo({ top: desiredTop, behavior: 'smooth' });
+      } catch (_) {
+        this.container.scrollTop = desiredTop;
+      }
+
+      if (pv.hotspotSvg && Array.isArray(entry.targetRects) && entry.targetRects.length > 0) {
+        // Temporarily show SVG even if overlay is off so jump highlight is visible
+        const prevDisp = pv.hotspotSvg.style.display;
+        pv.hotspotSvg.style.display = '';
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const r of entry.targetRects) {
+          if (r.x < minX) minX = r.x;
+          if (r.y < minY) minY = r.y;
+          if (r.x + r.w > maxX) maxX = r.x + r.w;
+          if (r.y + r.h > maxY) maxY = r.y + r.h;
+        }
+        if (Number.isFinite(minX)) {
+          const hl = createSvgEl('rect', {
+            class: 'ref-jump-highlight',
+            x: Math.max(0, minX - 4).toFixed(2),
+            y: Math.max(0, minY - 3).toFixed(2),
+            width: Math.max(12, (maxX - minX) + 8).toFixed(2),
+            height: Math.max(12, (maxY - minY) + 6).toFixed(2),
+            rx: '4'
+          });
+          pv.hotspotSvg.appendChild(hl);
+          this._jumpHighlightTimer = setTimeout(() => {
+            if (hl.parentNode) hl.parentNode.removeChild(hl);
+            if (!this.citationOverlayEnabled && pv.hotspotSvg) {
+              pv.hotspotSvg.style.display = prevDisp || 'none';
+            }
+            this._jumpHighlightTimer = null;
+          }, 3000);
+        }
+      }
+      this.onPageChange(entry.targetPage, this.pageCount);
+      return true;
+    }
+
+    addTextHighlightFromRects(pageNum, rawRects, color = '#7dd3fc', comment = '', text = '') {
+      if (this.readOnly || !pageNum || !Array.isArray(rawRects) || rawRects.length === 0) return null;
+      const rects = rawRects
+        .filter(r => r && Number.isFinite(Number(r.x)) && Number.isFinite(Number(r.y)) && Number(r.w) > 0.5 && Number(r.h) > 0.5)
+        .map(r => ({ x: round2(Number(r.x)), y: round2(Number(r.y)), w: round2(Number(r.w)), h: round2(Number(r.h)) }));
+      if (rects.length === 0) return null;
+      const hl = {
+        id: this.nextHighlightId++,
+        color: color || '#7dd3fc',
+        opacity: 0.30,
+        text: String(text || '').slice(0, 400),
+        comment: String(comment || '').trim(),
+        rects
+      };
+      const list = this.textHighlightsByPage.get(pageNum) || [];
+      list.push(hl);
+      this.textHighlightsByPage.set(pageNum, list);
+      this._pushUndo({ type: 'addTextHighlight', pageNum, highlight: JSON.parse(JSON.stringify(hl)) });
+      this.redrawInkPage(pageNum);
+      this.markDirty(true);
+      this._notifyHistory();
+      return hl;
+    }
+
     // ===== 再編集可能ベクターPDF書き出し =====
     async exportFlattenedPdfBytes() {
       if (!this.basePdfBytes) throw new Error('PDF が読み込まれていません。');
@@ -3145,5 +4340,5 @@
     }
   }
 
-  global.InkEngine = { TEMPLATES, InkDocumentEngine };
+  global.InkEngine = { TEMPLATES, InkDocumentEngine, CitationParser };
 })(window);

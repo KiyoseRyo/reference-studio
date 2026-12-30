@@ -1,14 +1,14 @@
 'use strict';
 
 /**
- * ReferenceStudio iPad v4.6 Service Worker
+ * ReferenceStudio iPad v4.7 Service Worker
  * - App shell (HTML / config / manifest): Network-first with offline fallback
  * - Local JS / static assets: Stale-while-revalidate (with ignoreSearch fallback)
  * - Version-pinned CDNs (PDF.js / pdf-lib / CMap / standard_fonts): Cache-first
  * - Google OAuth / Drive API hosts: Always bypass
  */
 
-const SHELL_CACHE = 'refstudio-ipad-v4.6';
+const SHELL_CACHE = 'refstudio-ipad-v4.7';
 const CDN_CACHE = 'refstudio-cdn-3.11.174-1.17.1';
 
 const SHELL_ASSETS = [
@@ -17,10 +17,10 @@ const SHELL_ASSETS = [
   './ipad.html',
   './manifest.json',
   './config.js',
-  './core.js?v=4.6',
-  './drive_sync.js?v=4.6',
-  './offline_store.js?v=4.6',
-  './ink_engine.js?v=4.6'
+  './core.js?v=4.7',
+  './drive_sync.js?v=4.7',
+  './offline_store.js?v=4.7',
+  './ink_engine.js?v=4.7'
 ];
 
 const PINNED_CDN_ASSETS = [

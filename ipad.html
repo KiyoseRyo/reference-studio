@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="theme-color" content="#1e293b">
-  <title>ReferenceStudio iPad v4.6</title>
+  <title>ReferenceStudio iPad v4.7</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -694,6 +694,187 @@
     .pill-red { background: #fef2f2; color: #b91c1c; }
     .empty-banner { text-align: center; color: var(--muted); padding: 48px 20px; width: 100%; }
 
+
+    /* ===== v4.7 インライン引用文献プレビュー (Google Scholar PDF Reader 風) ===== */
+    .ref-hotspot-layer {
+      position: absolute; left: 0; top: 0;
+      z-index: 24; pointer-events: none; overflow: visible;
+    }
+    .ref-hotspot-rect {
+      fill: rgba(37, 99, 235, 0.04);
+      stroke: none;
+      transition: fill 0.14s ease;
+    }
+    .ref-hotspot-line {
+      stroke: rgba(37, 99, 235, 0.72);
+      stroke-width: 1.15;
+      stroke-dasharray: 2.5 2;
+      stroke-linecap: round;
+    }
+    .ref-hotspot-group.active .ref-hotspot-rect {
+      fill: rgba(37, 99, 235, 0.18);
+    }
+    .ref-hotspot-group.active .ref-hotspot-line {
+      stroke: #1d4ed8;
+      stroke-width: 1.65;
+      stroke-dasharray: none;
+    }
+    @keyframes refJumpPulse {
+      0%   { fill: rgba(250, 204, 21, 0.45); stroke: rgba(202, 138, 4, 0.95); }
+      65%  { fill: rgba(250, 204, 21, 0.28); stroke: rgba(202, 138, 4, 0.70); }
+      100% { fill: rgba(250, 204, 21, 0.0);  stroke: rgba(202, 138, 4, 0.0); }
+    }
+    .ref-jump-highlight {
+      fill: rgba(250, 204, 21, 0.35);
+      stroke: rgba(202, 138, 4, 0.85);
+      stroke-width: 1.5;
+      animation: refJumpPulse 3.0s ease-out forwards;
+      pointer-events: none;
+    }
+    .cit-card {
+      position: fixed;
+      z-index: 1600;
+      width: min(390px, calc(100vw - 24px));
+      max-height: min(62vh, 420px);
+      display: none;
+      flex-direction: column;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      border-radius: 14px;
+      box-shadow: 0 18px 44px rgba(15, 23, 42, 0.26);
+      color: var(--text);
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+    .cit-card.open { display: flex; }
+    .cit-card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .cit-tabs {
+      display: flex; align-items: center; gap: 4px;
+      overflow-x: auto; -webkit-overflow-scrolling: touch;
+      min-width: 0; flex: 1;
+      scrollbar-width: none;
+    }
+    .cit-tabs::-webkit-scrollbar { display: none; }
+    .cit-tab-btn {
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .cit-tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .cit-close-btn {
+      width: 26px; height: 26px;
+      border: none; background: transparent; color: #64748b;
+      border-radius: 999px; font-size: 16px; line-height: 1;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; flex-shrink: 0;
+    }
+    .cit-close-btn:hover { background: #e2e8f0; color: #0f172a; }
+    .cit-card-body {
+      padding: 11px 13px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: flex; flex-direction: column; gap: 6px;
+      font-size: 12.5px; line-height: 1.48;
+      user-select: text; -webkit-user-select: text;
+    }
+    .cit-badges {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    }
+    .cit-badge {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 10.5px; font-weight: 700;
+      padding: 2px 7px; border-radius: 999px;
+      background: #eff6ff; color: #1d4ed8;
+    }
+    .cit-badge.matched { background: #dcfce7; color: #15803d; }
+    .cit-badge.src-ref { background: #f1f5f9; color: #475569; }
+    .cit-title { font-weight: 800; font-size: 13.5px; color: #0f172a; line-height: 1.38; }
+    .cit-authors { font-size: 12px; color: #334155; }
+    .cit-venue { font-size: 11.5px; color: #64748b; font-style: italic; }
+    .cit-lib-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      margin-top: 2px; padding: 6px 8px;
+      border-radius: 8px; background: #f0fdf4; border: 1px solid #bbf7d0;
+      font-size: 11.5px; color: #166534;
+    }
+    .cit-lib-open-btn {
+      border: 1px solid #16a34a; background: #fff; color: #15803d;
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    }
+    .cit-actions {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+      padding: 8px 10px 10px;
+      background: #f8fafc;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .cit-action-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      padding: 7px 8px; border-radius: 9px;
+      border: 1px solid #cbd5e1; background: #fff; color: #0f172a;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      white-space: nowrap;
+    }
+    .cit-action-btn:hover { background: #f1f5f9; }
+    .cit-action-btn.primary {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+    }
+    .cit-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .cit-return-bar {
+      position: fixed;
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      left: 50%; transform: translateX(-50%) translateY(10px);
+      z-index: 1550;
+      display: none; align-items: center; gap: 6px;
+      background: rgba(15, 23, 42, 0.92); color: #fff;
+      padding: 6px 8px 6px 12px; border-radius: 999px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.32);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 12.5px; font-weight: 700;
+      touch-action: manipulation;
+    }
+    .cit-return-bar.show {
+      display: inline-flex;
+      transform: translateX(-50%) translateY(0);
+    }
+    .cit-return-go {
+      border: none; background: transparent; color: #fff;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 2px 4px;
+    }
+    .cit-return-dismiss {
+      width: 22px; height: 22px; border-radius: 999px; border: none;
+      background: rgba(255, 255, 255, 0.18); color: #fff;
+      font-size: 13px; line-height: 1; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    @media (max-width: 600px) {
+      .cit-card {
+        left: 12px !important; right: 12px !important; top: auto !important;
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+        width: auto;
+      }
+    }
+
     @media (max-width: 820px) {
       .split-shelf { grid-template-columns: 190px 1fr; }
       .ref-drawer { position: absolute; right: 0; top: 0; bottom: 0; z-index: 40; box-shadow: -6px 0 24px rgba(0,0,0,0.18); }
@@ -703,7 +884,7 @@
 <body>
 <div class="app-shell">
   <header class="topbar">
-    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.6</span></div>
+    <div class="brand">✏️ RefStudio <span style="opacity:0.65; font-weight:500;">iPad v4.7</span></div>
     <div class="nav-tabs">
       <button class="nav-tab active" id="tab-notes" onclick="switchTab('notes')">📓 ノート棚</button>
       <button class="nav-tab" id="tab-papers" onclick="switchTab('papers')">📚 文献</button>
@@ -775,6 +956,7 @@
 
           <div class="gn-row-group">
             <button type="button" class="gn-icon-btn gn-jp-btn" id="btn-jp" onclick="toggleJpFontFallback()" title="日本語システムフォント強制切替（OFF）" aria-label="日本語システムフォント強制切替" aria-pressed="false">日本語表示</button>
+            <button type="button" class="gn-icon-btn gn-jp-btn on" id="btn-cit" onclick="toggleCitationOverlay()" title="インライン引用プレビュー表示（ON）" aria-label="インライン引用プレビュー表示" aria-pressed="true">引用</button>
             <button class="gn-icon-btn" id="btn-add-page" onclick="addStudioPage()" title="ページ追加" aria-label="ページ追加">
               <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
             </button>
@@ -890,7 +1072,7 @@
     </label>
     <div class="offline-sec">
       <div style="font-weight:700; display:flex; align-items:center; justify-content:space-between;">
-        <span>📦 オフライン・キャッシュ管理 (v4.6)</span>
+        <span>📦 オフライン・キャッシュ管理 (v4.7)</span>
         <span class="pill pill-gray" id="offline-net-pill">確認中</span>
       </div>
       <div class="offline-stats-box" id="offline-stats-summary">読み込み中...</div>
@@ -1021,6 +1203,28 @@
   <button type="button" class="fab-btn primary" onpointerdown="event.preventDefault()" onmousedown="event.preventDefault()" onclick="commentSelectedPdfText()">💬 コメント</button>
 </div>
 
+
+<!-- ===== v4.7 インライン引用プレビューカード ===== -->
+<div class="cit-card" id="citation-preview-card" role="dialog" aria-label="引用文献プレビュー">
+  <div class="cit-card-head">
+    <div class="cit-tabs" id="cit-card-tabs"></div>
+    <button type="button" class="cit-close-btn" onclick="closeCitationCard()" title="閉じる" aria-label="閉じる">×</button>
+  </div>
+  <div class="cit-card-body" id="cit-card-body"></div>
+  <div class="cit-actions" id="cit-card-actions">
+    <button type="button" class="cit-action-btn" id="cit-act-copy" onclick="copyCurrentCitation()">📋 引用コピー</button>
+    <button type="button" class="cit-action-btn" id="cit-act-scholar" onclick="openCurrentCitationScholar()">🔎 Scholar検索</button>
+    <button type="button" class="cit-action-btn primary" id="cit-act-jump" onclick="jumpToCurrentCitationRef()">📍 参考文献へ移動</button>
+    <button type="button" class="cit-action-btn" id="cit-act-memo" onclick="convertCurrentCitationToMemo()">💬 注釈メモ化</button>
+  </div>
+</div>
+
+<!-- ===== v4.7 参考文献ジャンプ後の戻りバー ===== -->
+<div class="cit-return-bar" id="citation-return-bar" role="status">
+  <button type="button" class="cit-return-go" id="btn-cit-return" onclick="returnFromCitationJump()">↩ 元の読む位置へ戻る</button>
+  <button type="button" class="cit-return-dismiss" onclick="clearCitationReturnBar()" title="閉じる" aria-label="閉じる">×</button>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="gesture-hud" id="gesture-hud"></div>
 
@@ -1028,10 +1232,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <script src="./config.js"></script>
-<script src="./core.js?v=4.6"></script>
-<script src="./drive_sync.js?v=4.6"></script>
-<script src="./offline_store.js?v=4.6"></script>
-<script src="./ink_engine.js?v=4.6"></script>
+<script src="./core.js?v=4.7"></script>
+<script src="./drive_sync.js?v=4.7"></script>
+<script src="./offline_store.js?v=4.7"></script>
+<script src="./ink_engine.js?v=4.7"></script>
 <script>
   'use strict';
   const Core = window.RefStudioCore;
@@ -3402,6 +3606,8 @@
     if (lb) lb.classList.remove('show');
     const tb = document.getElementById('text-selection-bar');
     if (tb) tb.classList.remove('show');
+    closeCitationCard();
+    clearCitationReturnBar(null);
     const mainEl = document.getElementById('main-ink-container');
     if (mainEl) mainEl.innerHTML = '<div class="empty-banner">ノート棚または文献タブから開いてください</div>';
     renderStudioRefDrawer();
@@ -3453,6 +3659,9 @@
       appState.mainEngine = new InkEngine.InkDocumentEngine(document.getElementById('main-ink-container'), {
         enableUndoGesture: true,
         jpFontFallbackMode,
+        citationOverlayEnabled,
+        onCitationClick: (payload) => openCitationCard(payload, false),
+        onCitationsParsed: (stats) => onEngineCitationsParsed(stats, false),
         onDirtyChange: (dirty) => {
           const btn = document.getElementById('btn-save-studio');
           if (btn) {
@@ -3490,7 +3699,10 @@
       appState.refEngine = new InkEngine.InkDocumentEngine(document.getElementById('ref-pdf-container'), {
         readOnly: true,
         enableUndoGesture: false,
-        jpFontFallbackMode
+        jpFontFallbackMode,
+        citationOverlayEnabled,
+        onCitationClick: (payload) => openCitationCard(payload, true),
+        onCitationsParsed: (stats) => onEngineCitationsParsed(stats, true)
       });
     }
   }
@@ -3530,6 +3742,8 @@
       switchTab('studio');
       document.getElementById('studio-doc-title').textContent = '📓 ' + title;
       document.getElementById('btn-add-page').style.display = '';
+      closeCitationCard();
+      clearCitationReturnBar(false);
       await appState.mainEngine.loadPdfBytes(buf, false);
       if (reqId !== openRequestSeq) return false;
       setSyncPill(loaded.fromQueue ? '未送信版を表示' : (loaded.fromCache ? 'キャッシュ読込' : '読込完了'), loaded.fromQueue ? 'warn' : 'ok');
@@ -3581,6 +3795,8 @@
       switchTab('studio');
       document.getElementById('studio-doc-title').textContent = '📑 ' + title;
       document.getElementById('btn-add-page').style.display = '';
+      closeCitationCard();
+      clearCitationReturnBar(false);
       await appState.mainEngine.loadPdfBytes(buf, false, { hasExternalCleanBase: false });
       if (reqId !== openRequestSeq) return false;
       setSyncPill(loaded.fromQueue ? '未送信版を表示' : (loaded.fromCache ? 'キャッシュ読込' : '読込完了'), loaded.fromQueue ? 'warn' : 'ok');
@@ -3635,6 +3851,8 @@
       switchTab('studio');
       document.getElementById('studio-doc-title').textContent = '🖍 ' + p.key + ' (論文PDF書き込み)';
       document.getElementById('btn-add-page').style.display = 'none';
+      closeCitationCard();
+      clearCitationReturnBar(false);
       await appState.mainEngine.loadPdfBytes(buf, false, {
         hasExternalCleanBase: Boolean(p.exists.orig),
         getFallbackCleanPdfBytes: p.exists.orig
@@ -3979,6 +4197,8 @@
       document.getElementById('ref-pane-title').textContent = '📑 ' + title.slice(0, 26);
       try {
         const loaded = await downloadPdfWithCache(rel, { hintMtime: findKnownMtime(rel) });
+        closeCitationCard();
+        clearCitationReturnBar(true);
         await appState.refEngine.loadPdfBytes(loaded.bytes, false);
       } catch (err) { showToast('参照PDF読込エラー: ' + err.message); }
       return;
@@ -3990,6 +4210,8 @@
     document.getElementById('ref-pane-title').textContent = '📄 ' + p.key;
     try {
       const loaded = await downloadPdfWithCache(rel, { allowQueue: false });
+      closeCitationCard();
+      clearCitationReturnBar(true);
       await appState.refEngine.loadPdfBytes(loaded.bytes, false);
     } catch (err) { showToast('参照PDF読込エラー: ' + err.message); }
   }
@@ -4195,8 +4417,361 @@
     showToast('参考文献の紐づけを解除しました');
   }
 
+
+  // ===== v4.7 インライン引用文献プレビュー UI & ライブラリ照合 =====
+  const CITATION_OVERLAY_KEY = 'refstudio_ipad_citation_overlay';
+  function loadCitationOverlayPref() {
+    try {
+      const v = localStorage.getItem(CITATION_OVERLAY_KEY);
+      return v === null ? true : v === '1';
+    } catch (_) {
+      return true;
+    }
+  }
+  let citationOverlayEnabled = loadCitationOverlayPref();
+  let activeCitationCtx = null; // { engine, isRef, hotspot, pageNum, activeIdx, matchedPaper }
+  let citationReturnState = null; // { engine, isRef, docKey, scrollPos, fromPage }
+  let mainCitationStats = { count: 0, hotspotCount: 0, mode: 'none' };
+
+  function syncCitationButtonUI() {
+    const btn = document.getElementById('btn-cit');
+    if (!btn) return;
+    btn.classList.toggle('on', Boolean(citationOverlayEnabled));
+    btn.setAttribute('aria-pressed', citationOverlayEnabled ? 'true' : 'false');
+    if (citationOverlayEnabled) {
+      const info = mainCitationStats.hotspotCount > 0
+        ? ` — ${mainCitationStats.count}件の参考文献 / ${mainCitationStats.hotspotCount}箇所を検出`
+        : '';
+      btn.title = `インライン引用プレビュー表示（ON${info}）`;
+    } else {
+      btn.title = 'インライン引用プレビュー表示（OFF — タップでON）';
+    }
+  }
+
+  function toggleCitationOverlay() {
+    citationOverlayEnabled = !citationOverlayEnabled;
+    try { localStorage.setItem(CITATION_OVERLAY_KEY, citationOverlayEnabled ? '1' : '0'); } catch (_) {}
+    syncCitationButtonUI();
+    if (appState.mainEngine && typeof appState.mainEngine.setCitationOverlayEnabled === 'function') {
+      appState.mainEngine.setCitationOverlayEnabled(citationOverlayEnabled);
+    }
+    if (appState.refEngine && typeof appState.refEngine.setCitationOverlayEnabled === 'function') {
+      appState.refEngine.setCitationOverlayEnabled(citationOverlayEnabled);
+    }
+    if (!citationOverlayEnabled) closeCitationCard();
+    showToast(citationOverlayEnabled ? 'インライン引用プレビュー: ON' : 'インライン引用プレビュー: OFF');
+  }
+
+  function onEngineCitationsParsed(stats, isRef) {
+    if (!isRef && stats) {
+      mainCitationStats = stats;
+      syncCitationButtonUI();
+      if (stats.hotspotCount > 0 && citationOverlayEnabled) {
+        showToast(`引用リンク ${stats.hotspotCount}箇所（参考文献 ${stats.count}件）を検出`);
+      }
+    }
+  }
+
+  function normCitStr(s) {
+    return String(s || '').toLowerCase().replace(/[^a-z0-9\u3040-\u9fff]+/g, '');
+  }
+
+  function matchLibraryPaperForCitation(entry) {
+    const papers = appState.papers || [];
+    if (!entry || papers.length === 0) return null;
+
+    const eDoi = entry.doi ? String(entry.doi).toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//, '').trim() : '';
+    const eArxiv = entry.arxiv ? String(entry.arxiv).toLowerCase().replace(/v\d+$/, '').trim() : '';
+    const eTitle = normCitStr(entry.title || '');
+    const eAuthor = normCitStr(entry.firstAuthor || '');
+    const eYear = String(entry.year || '').trim();
+
+    if (eDoi) {
+      const hit = papers.find(p => p.doi && String(p.doi).toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//, '').trim() === eDoi);
+      if (hit) return hit;
+    }
+    if (eArxiv) {
+      const hit = papers.find(p => p.eprint && String(p.eprint).toLowerCase().replace(/v\d+$/, '').trim() === eArxiv);
+      if (hit) return hit;
+    }
+    if (eTitle.length >= 20) {
+      const hit = papers.find(p => {
+        const pt = normCitStr(p.title || '');
+        return pt.length >= 20 && (pt === eTitle || pt.includes(eTitle.slice(0, 32)) || eTitle.includes(pt.slice(0, 32)));
+      });
+      if (hit) return hit;
+    }
+    if (eAuthor.length >= 3 && eYear) {
+      const titleWords = String(entry.title || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 4);
+      const hit = papers.find(p => {
+        if (String(p.year || '').trim() !== eYear) return false;
+        if (!normCitStr(p.author || '').includes(eAuthor)) return false;
+        if (titleWords.length === 0) return true;
+        const pt = String(p.title || '').toLowerCase();
+        const overlap = titleWords.filter(w => pt.includes(w)).length;
+        return overlap >= Math.min(2, titleWords.length);
+      });
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function openCitationCard(payload, isRef) {
+    if (!payload || !payload.hotspot || !payload.hotspot.entries || payload.hotspot.entries.length === 0) return;
+    // Clear highlight on the other engine
+    if (isRef && appState.mainEngine) appState.mainEngine.clearActiveCitationHotspot();
+    if (!isRef && appState.refEngine) appState.refEngine.clearActiveCitationHotspot();
+
+    activeCitationCtx = {
+      engine: payload.engine,
+      isRef: Boolean(isRef),
+      hotspot: payload.hotspot,
+      pageNum: payload.pageNum,
+      activeIdx: 0,
+      clientX: payload.clientX,
+      clientY: payload.clientY
+    };
+    renderCitationCard();
+    const card = document.getElementById('citation-preview-card');
+    if (!card) return;
+    card.classList.add('open');
+
+    // Position near tap point and clamp within viewport
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = card.getBoundingClientRect();
+    const cw = Math.max(260, rect.width || 370);
+    const ch = Math.max(160, rect.height || 240);
+    let left = Math.max(12, Math.min(payload.clientX - cw / 2, vw - cw - 12));
+    let top = payload.clientY + 18;
+    if (top + ch > vh - 16) {
+      top = Math.max(16, payload.clientY - ch - 18);
+    }
+    card.style.left = `${left.toFixed(0)}px`;
+    card.style.top = `${top.toFixed(0)}px`;
+  }
+
+  function renderCitationCard() {
+    if (!activeCitationCtx) return;
+    const { hotspot, activeIdx, isRef } = activeCitationCtx;
+    const entries = hotspot.entries || [];
+    const entry = entries[activeIdx] || entries[0];
+    if (!entry) return;
+
+    const tabsEl = document.getElementById('cit-card-tabs');
+    const bodyEl = document.getElementById('cit-card-body');
+    const memoBtn = document.getElementById('cit-act-memo');
+    const jumpBtn = document.getElementById('cit-act-jump');
+
+    if (tabsEl) {
+      if (entries.length > 1) {
+        tabsEl.innerHTML = entries.map((e, i) => (
+          `<button type="button" class="cit-tab-btn${i === activeIdx ? ' active' : ''}" onclick="selectCitationCardTab(${i})">${esc(e.label || ('#' + (i + 1)))}</button>`
+        )).join('');
+      } else {
+        tabsEl.innerHTML = `<span style="font-size:12px; font-weight:800; color:#334155;">引用 ${esc(hotspot.rawText || entry.label || '')}</span>`;
+      }
+    }
+
+    const libPaper = matchLibraryPaperForCitation(entry);
+    const badges = [];
+    if (entry.label) badges.push(`<span class="cit-badge">${esc(entry.label)}</span>`);
+    if (entry.yearFull) badges.push(`<span class="cit-badge src-ref">${esc(entry.yearFull)}</span>`);
+    if (isRef) badges.push(`<span class="cit-badge src-ref">参照PDF</span>`);
+    if (entry.targetPage) badges.push(`<span class="cit-badge src-ref">p.${entry.targetPage}</span>`);
+    if (libPaper) badges.push(`<span class="cit-badge matched">📚 ライブラリ登録済</span>`);
+
+    const idLinks = [];
+    if (entry.doi) {
+      const doiUrl = `https://doi.org/${entry.doi}`;
+      idLinks.push(`<a href="${esc(doiUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent); text-decoration:none; font-size:11.5px; font-weight:600;">DOI: ${esc(entry.doi)}</a>`);
+    }
+    if (entry.arxiv) {
+      const arUrl = `https://arxiv.org/abs/${entry.arxiv}`;
+      idLinks.push(`<a href="${esc(arUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent); text-decoration:none; font-size:11.5px; font-weight:600;">arXiv: ${esc(entry.arxiv)}</a>`);
+    }
+
+    let libRowHtml = '';
+    if (libPaper) {
+      const canOpenPdf = Boolean(libPaper.exists && (libPaper.exists.annot || libPaper.exists.orig));
+      libRowHtml = `<div class="cit-lib-row">
+        <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">BibKey: <strong>${esc(libPaper.key)}</strong></span>
+        ${canOpenPdf ? `<button type="button" class="cit-lib-open-btn" onclick="openCitationLibPaper('${esc(libPaper.key)}')">参照PDFを開く</button>` : ''}
+      </div>`;
+    }
+
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="cit-badges">${badges.join('')}</div>
+        <div class="cit-title">${esc(entry.title || entry.raw || '')}</div>
+        ${entry.authors ? `<div class="cit-authors">${esc(entry.authors)}</div>` : ''}
+        ${entry.venue ? `<div class="cit-venue">${esc(entry.venue)}</div>` : ''}
+        ${idLinks.length ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:2px;">${idLinks.join('')}</div>` : ''}
+        ${libRowHtml}
+      `;
+    }
+
+    if (jumpBtn) jumpBtn.disabled = !entry.targetPage;
+    if (memoBtn) {
+      memoBtn.disabled = isRef || !activeCitationCtx.engine || activeCitationCtx.engine.readOnly;
+      memoBtn.title = isRef ? 'メイン編集ペインの PDF でのみ注釈メモ化できます' : 'この引用箇所にコメント付きハイライトを保存';
+    }
+  }
+
+  function selectCitationCardTab(idx) {
+    if (!activeCitationCtx) return;
+    activeCitationCtx.activeIdx = idx;
+    renderCitationCard();
+  }
+
+  function closeCitationCard() {
+    const card = document.getElementById('citation-preview-card');
+    if (card) card.classList.remove('open');
+    if (appState.mainEngine) appState.mainEngine.clearActiveCitationHotspot();
+    if (appState.refEngine) appState.refEngine.clearActiveCitationHotspot();
+    activeCitationCtx = null;
+  }
+
+  function getCurrentCitationEntry() {
+    if (!activeCitationCtx || !activeCitationCtx.hotspot) return null;
+    const list = activeCitationCtx.hotspot.entries || [];
+    return list[activeCitationCtx.activeIdx] || list[0] || null;
+  }
+
+  function copyTextFallback(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function copyCurrentCitation() {
+    const entry = getCurrentCitationEntry();
+    if (!entry) return;
+    const text = entry.formatted || entry.raw || entry.title || '';
+    if (!text) return;
+    let ok = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch (_) {
+        ok = copyTextFallback(text);
+      }
+    } else {
+      ok = copyTextFallback(text);
+    }
+    showToast(ok ? '引用情報をコピーしました' : 'コピーできませんでした');
+  }
+
+  function openCurrentCitationScholar() {
+    const entry = getCurrentCitationEntry();
+    if (!entry) return;
+    let q = '';
+    if (entry.doi) {
+      q = entry.doi;
+    } else if (entry.title && entry.title.length >= 10) {
+      q = `${entry.title} ${entry.firstAuthor || ''} ${entry.year || ''}`.trim();
+    } else {
+      q = (entry.raw || '').slice(0, 140);
+    }
+    const url = `https://scholar.google.com/scholar?q=${encodeURIComponent(q)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function jumpToCurrentCitationRef() {
+    if (!activeCitationCtx) return;
+    const entry = getCurrentCitationEntry();
+    if (!entry || !entry.targetPage) {
+      showToast('参考文献の移動先が見つかりません');
+      return;
+    }
+    const eng = activeCitationCtx.engine;
+    const isRef = activeCitationCtx.isRef;
+    const scrollPos = eng.getScrollPosition();
+    citationReturnState = {
+      engine: eng,
+      isRef,
+      scrollPos,
+      fromPage: activeCitationCtx.pageNum || scrollPos.pageNum || 1
+    };
+    closeCitationCard();
+    const ok = eng.scrollToCitationTarget(entry);
+    if (ok) {
+      const bar = document.getElementById('citation-return-bar');
+      const btn = document.getElementById('btn-cit-return');
+      if (btn) btn.textContent = `↩ 元の読む位置へ戻る (p.${citationReturnState.fromPage})`;
+      if (bar) bar.classList.add('show');
+    }
+  }
+
+  function returnFromCitationJump() {
+    if (!citationReturnState || !citationReturnState.engine) {
+      clearCitationReturnBar();
+      return;
+    }
+    citationReturnState.engine.restoreScrollPosition(citationReturnState.scrollPos);
+    clearCitationReturnBar();
+  }
+
+  function clearCitationReturnBar(onlyRef = null) {
+    if (onlyRef === true && citationReturnState && !citationReturnState.isRef) return;
+    if (onlyRef === false && citationReturnState && citationReturnState.isRef) return;
+    citationReturnState = null;
+    const bar = document.getElementById('citation-return-bar');
+    if (bar) bar.classList.remove('show');
+  }
+
+  function convertCurrentCitationToMemo() {
+    if (!activeCitationCtx || activeCitationCtx.isRef) return;
+    const entry = getCurrentCitationEntry();
+    const eng = activeCitationCtx.engine;
+    if (!entry || !eng || eng.readOnly) return;
+    const lines = [];
+    lines.push(`[引用 ${entry.label || activeCitationCtx.hotspot.rawText || ''}]`);
+    if (entry.title) lines.push(entry.title);
+    if (entry.authors) lines.push(entry.authors + (entry.yearFull ? ` (${entry.yearFull})` : ''));
+    if (entry.venue) lines.push(entry.venue);
+    if (entry.doi) lines.push(`DOI: ${entry.doi}`);
+    else if (entry.arxiv) lines.push(`arXiv: ${entry.arxiv}`);
+    const memo = lines.join('\n');
+    const hl = eng.addTextHighlightFromRects(
+      activeCitationCtx.pageNum,
+      activeCitationCtx.hotspot.rects,
+      '#7dd3fc',
+      memo,
+      activeCitationCtx.hotspot.rawText || ''
+    );
+    closeCitationCard();
+    if (hl) showToast('引用情報を注釈メモ（💬ピン）として保存しました');
+  }
+
+  async function openCitationLibPaper(paperKey) {
+    closeCitationCard();
+    await openRefInLeftPane(paperKey);
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    const card = document.getElementById('citation-preview-card');
+    if (!card || !card.classList.contains('open')) return;
+    if (card.contains(e.target)) return;
+    if (e.pointerType === 'pen') { closeCitationCard(); return; }
+    closeCitationCard();
+  }, true);
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      const c = document.getElementById('citation-preview-card');
+      if (c && c.classList.contains('open')) { closeCitationCard(); return; }
       const m = document.getElementById('modal-open-tabs');
       if (m && m.classList.contains('open')) closeModal('modal-open-tabs');
     }
@@ -4223,6 +4798,7 @@
     renderNotesShelf();
     renderToolOptionsUI();
     syncJpFontButtonUI();
+    syncCitationButtonUI();
     renderStudioTabs();
     if (Store) {
       try {
